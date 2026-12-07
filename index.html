@@ -223,7 +223,7 @@ const today=()=>ds(new Date());
 const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
 const hm=m=>{m=((Math.round(m)%1440)+1440)%1440;return pad(Math.floor(m/60))+':'+pad(m%60)};
 const toMin=t=>{const[a,b]=String(t).split(':').map(Number);return a*60+(b||0)};
-const hrs=h=>{const v=Math.round(h*10)/10;return (v%1?v.toFixed(1):v)+'시간'};
+const hrs=h=>{const t=Math.round(h*60);if(t<60)return t+'분';const m=t%60;return Math.floor(t/60)+'시간'+(m?' '+m+'분':'')};
 const dur=m=>Math.floor(m/60)+'시간'+(m%60?' '+(m%60)+'분':'');
 const DN=['월','화','수','목','금','토','일'];
 const uid=()=>Math.random().toString(36).slice(2,9);
@@ -258,6 +258,13 @@ const cCol=id=>cat(id)?.color||'#c9c9c9';
 const aName=id=>cName(areaId(id));
 const aCol=id=>cCol(areaId(id));
 const tplOn=d=>!S.core.tplUntil||d<=S.core.tplUntil;
+/* 한 칸에 카테고리 여러 개: {c:첫째, x:[나머지]} · 시간은 n등분 */
+const catsOf=v=>v?[v.c,...(v.x||[])]:[];
+function withCat(v,c){if(!v)return {c};if(catsOf(v).includes(c))return v;return {...v,x:[...(v.x||[]),c]}}
+function withoutCat(v,c){const l=catsOf(v).filter(k=>k!==c);if(!l.length)return null;const o={...v,c:l[0]};if(l.length>1)o.x=l.slice(1);else delete o.x;return o}
+const parts=a=>{const l=catsOf(a).filter(k=>k!=='_x');return l.map(c=>({c,h:.5/l.length}))};
+function matchScore(a,p){const l=catsOf(a);if(!l.length)return 0;let v=0;for(const k of l)v+=k===p.c?1:(areaId(k)===areaId(p.c)?.5:0);v/=l.length;return a.p?v*.5:v}
+const multiVal=(cs,base)=>{const o={...base,c:cs[0]};if(cs.length>1)o.x=cs.slice(1);return o};
 function planAt(d,s){const p=WD(d).plan[d];if(p&&s in p)return p[s]||null;return tplOn(d)?(S.core.tpl[dow(d)]||{})[s]||null:null}
 const actAt=(d,s)=>{const a=WD(d).act[d];return a&&a[s]||null};
 const sleepOf=d=>WD(d).sleep[d]||null;
@@ -367,7 +374,7 @@ function clearSample(){
 function dayStats(d){
   const T=today();if(d>T)return null;const lim=d===T?Math.floor(nowMin()/30):48;let P=0,A=0,miss=0;
   for(let s=0;s<lim;s++){const p=planAt(d,s);if(!p)continue;P++;const a=actAt(d,s);if(!a){miss++;continue}
-    let v=a.c===p.c?1:(areaId(a.c)===areaId(p.c)?.5:0);if(a.p)v*=.5;A+=v}
+    A+=matchScore(a,p)}
   return P?{P,A,miss,rate:Math.round(A/P*100)}:null;
 }
 function weekStats(wk){
@@ -376,10 +383,10 @@ function weekStats(wk){
     const lim=d>T?0:d===T?Math.floor(nm/30):48;
     for(let s=0;s<48;s++){const p=planAt(d,s),a=actAt(d,s);
       if(p){const k=areaId(p.c);ap[k]=(ap[k]||0)+.5}
-      if(a&&a.c!=='_x'){const k=areaId(a.c);aa[k]=(aa[k]||0)+.5}
+      for(const q of parts(a)){const k=areaId(q.c);aa[k]=(aa[k]||0)+q.h}
       if(s>=lim)continue;
-      if(p&&a&&areaId(a.c)!==areaId(p.c)){const k=areaId(p.c)+'>'+a.c;(leak[k]=leak[k]||{f:p.c,t:a.c,h:0}).h+=.5}
-      else if(!p&&a&&a.c!=='_x'){(unpl[a.c]=unpl[a.c]||{c:a.c,h:0}).h+=.5}}}
+      if(p&&a){for(const q of parts(a))if(areaId(q.c)!==areaId(p.c)){const k=areaId(p.c)+'>'+q.c;(leak[k]=leak[k]||{f:p.c,t:q.c,h:0}).h+=q.h}}
+      else if(!p&&a){for(const q of parts(a))(unpl[q.c]=unpl[q.c]||{c:q.c,h:0}).h+=q.h}}}
   return {P,A,miss:miss/2,rate:P?Math.round(A/P*100):null,ap,aa,leak:Object.values(leak).sort((x,y)=>y.h-x.h),unpl:Object.values(unpl).sort((x,y)=>y.h-x.h)};
 }
 function streak(){
@@ -409,10 +416,15 @@ function layout(wk){
 const minY=m=>{const s=Math.max(0,Math.min(47,Math.floor(m/30)));return L.top[s]+L.h[s]*Math.min(1,(m-s*30)/30)};
 function slotAt(y){if(y<0||y>=L.H)return -1;for(let s=0;s<48;s++)if(y<L.top[s]+L.h[s])return s;return 47}
 const tgtLayer=()=>view.mode==='cmp'?'act':view.mode;
+const rawL=(d,s,layer)=>layer==='tpl'?(S.core.tpl[dow(d)]||{})[s]||null:layer==='plan'?planAt(d,s):actAt(d,s);
+function paintVal(d,s,layer){const cur=rawL(d,s,layer);
+  if(brush.c==='erase')return null;if(drag.erase)return withoutCat(cur,brush.c);
+  if(view.stack&&cur&&!catsOf(cur).includes(brush.c))return withCat(cur,brush.c);
+  return layer==='act'?(brush.t?{c:brush.c,t:brush.t}:{c:brush.c}):{c:brush.c,t:brush.t||''}}
 function prevVal(d,s,layer){
   if(!drag||!drag.brush||drag.d!==d||drag.lay!==layer)return undefined;
   const a=Math.min(drag.s0,drag.s1),b=Math.max(drag.s0,drag.s1);if(s<a||s>b)return undefined;
-  return brush.c==='erase'||drag.erase?null:(layer==='act'?(brush.t?{c:brush.c,t:brush.t}:{c:brush.c}):{c:brush.c,t:brush.t||''});
+  return paintVal(d,s,layer);
 }
 function getL(d,s,layer){const pv=prevVal(d,s,layer);if(pv!==undefined)return pv;
   return layer==='tpl'?(S.core.tpl[dow(d)]||{})[s]||null:layer==='plan'?planAt(d,s):actAt(d,s)}
@@ -422,19 +434,21 @@ const MEALS=['아침','점심','저녁','야식'];
 const mealOf=s=>{const m=s*30;return m<300?'야식':m<660?'아침':m<900?'점심':m<1320?'저녁':'야식'};
 const mealAuto=x=>!!x&&cName(x.c)==='식사'&&(!x.t||MEALS.includes(x.t));
 const lblOf=(x,a)=>mealAuto(x)?mealOf(a):(x.t||cName(x.c));
-function blk(r,cls){const top=L.top[r.a],hh=L.top[r.b-1]+L.h[r.b-1]-top;const v=r.v;if(v.meal)v.lb=mealOf(r.a)+(v.half?' ½':'');
-  return `<div class="b ${cls} ${v.cls||''}" style="top:${top+1}px;height:${Math.max(3,hh-2)}px;--c:${esc(v.col)}">${hh>=18?`<span>${esc(v.lb)}</span>`:''}${v.sub&&hh>=60?`<small>${esc(v.sub)}</small>`:''}</div>`}
+function blk(r,cls){const top=L.top[r.a],hh=L.top[r.b-1]+L.h[r.b-1]-top;const v=r.v;if(v.meal)v.lb=[mealOf(r.a),...(v.more||[])].join('·')+(v.half?' ½':'');
+  const n=v.cols?v.cols.length:1;const bg=n>1?`;background:linear-gradient(90deg,${v.cols.map((c,i)=>`${esc(c)} ${i/n*100}% ${(i+1)/n*100}%`).join(',')})`:'';
+  return `<div class="b ${cls} ${v.cls||''}" style="top:${top+1}px;height:${Math.max(3,hh-2)}px;--c:${esc(v.col)}${bg}">${hh>=18?`<span>${esc(v.lb)}</span>`:''}${v.sub&&hh>=60?`<small>${esc(v.sub)}</small>`:''}</div>`}
 const RES={o:['✓','계획대로'],h:['½','비슷하게·절반'],x:['✕','다른 일'],n:['?','기록 없음'],e:['+','계획 없던 일']};
 function stOf(d,s){const T=today();const lim=d<T?48:d===T?Math.floor(nowMin()/30):0;if(s>=lim)return null;const p=planAt(d,s),a=actAt(d,s);
-  if(p){if(!a)return 'n';if(a.c===p.c)return a.p?'h':'o';if(areaId(a.c)===areaId(p.c))return 'h';return 'x'}return a&&a.c!=='_x'?'e':null}
+  if(p){if(!a)return 'n';const sc=matchScore(a,p);return sc>=1?'o':sc>0?'h':'x'}return parts(a).length?'e':null}
 function colHTML(d,lay){
   const T=today();let h='';
   if(lay==='res'){h+=runsOf(s=>{const k=stOf(d,s);return k?{k}:null}).map(r=>{const top=L.top[r.a],hh=L.top[r.b-1]+L.h[r.b-1]-top;return `<div class="rs ${r.v.k}" style="top:${top+1}px;height:${Math.max(3,hh-2)}px">${hh>=14?RES[r.v.k][0]:''}</div>`}).join('');
     if(d===T)h+=`<div class="now" style="top:${minY(nowMin())-1}px"></div>`;return h}
   for(const [a,b,def,rec] of sleepSegs(d)){if(def)continue;const y1=minY(a),y2=minY(b);const hh=y2-y1;if(hh<2)continue;
     h+=`<div class="sl" style="top:${y1}px;height:${hh}px">${hh>=26?(a===0?'기상 '+hm(rec.w):'취침 '+hm(rec.b)):''}</div>`}
-  const pv=(x,lay)=>x?{k:lay+x.c+'|'+(mealAuto(x)?'':x.t||''),col:cCol(x.c),lb:x.t||cName(x.c),sub:x.r||'',meal:mealAuto(x)}:null;
-  const av=(d,s)=>{const x=getL(d,s,'act');return x?{k:'a'+x.c+(x.p?'p':'')+'|'+(mealAuto(x)?'':x.t||''),col:cCol(x.c),lb:(x.t||cName(x.c))+(x.p?' ½':''),meal:mealAuto(x),half:!!x.p,cls:(x.p?'p':'')+(cat(x.c)?'':' x')}:null};
+  const nm_=x=>x.t||catsOf(x).map(cName).join('·');
+  const pv=(x,lay)=>x?{k:lay+catsOf(x).join(',')+'|'+(mealAuto(x)?'':x.t||''),col:cCol(x.c),cols:catsOf(x).map(cCol),more:(x.x||[]).map(cName),lb:nm_(x),sub:x.r||'',meal:mealAuto(x)}:null;
+  const av=(d,s)=>{const x=getL(d,s,'act');return x?{k:'a'+catsOf(x).join(',')+(x.p?'p':'')+'|'+(mealAuto(x)?'':x.t||''),col:cCol(x.c),cols:catsOf(x).map(cCol),more:(x.x||[]).map(cName),lb:nm_(x)+(x.p?' ½':''),meal:mealAuto(x),half:!!x.p,cls:(x.p?'p':'')+(cat(x.c)?'':' x')}:null};
   const m=lay||view.mode;
   if(m==='tpl')h+=runsOf(s=>pv(getL(d,s,'tpl'),'t')).map(r=>blk(r,'')).join('');
   else if(m==='plan')h+=runsOf(s=>pv(getL(d,s,'plan'),'p')).map(r=>blk(r,'')).join('');
@@ -471,19 +485,19 @@ function ttHTML(){
 function dayCmpHTML(d){
   const st=dayStats(d);let ok=0,miss=0;const lk={},ex={};
   for(let s=0;s<48;s++){const k=stOf(d,s);if(!k)continue;const p=planAt(d,s),a=actAt(d,s);
-    if(k==='o'||k==='h')ok+=k==='o'?.5:.25;else if(k==='n')miss+=.5;
-    else if(k==='x'){const key=lblOf(p,s)+'>'+a.c;(lk[key]=lk[key]||{p,a,s,h:0}).h+=.5}
-    else if(k==='e'){(ex[a.c]=ex[a.c]||{c:a.c,h:0}).h+=.5}}
+    if(k==='n'){miss+=.5;continue}
+    if(p){ok+=.5*matchScore(a,p);for(const q of parts(a))if(areaId(q.c)!==areaId(p.c)){const key=lblOf(p,s)+'>'+q.c;(lk[key]=lk[key]||{p,c:q.c,s,h:0}).h+=q.h}}
+    else for(const q of parts(a))(ex[q.c]=ex[q.c]||{c:q.c,h:0}).h+=q.h}
   const L1=Object.values(lk).sort((x,y)=>y.h-x.h),L2=Object.values(ex).sort((x,y)=>y.h-x.h);
   return `<div class="card" style="margin-top:12px"><h2>${fmtD(d)} 비교</h2>
   <div class="kpis" style="margin:0 0 6px"><div class="kpi"><b>${st?st.rate+'%':'–'}</b><span>달성률</span></div><div class="kpi"><b>${hrs(ok)}</b><span>계획대로 쓴 시간</span></div><div class="kpi"><b>${hrs(miss)}</b><span>기록 없는 계획</span></div></div>
-  <h3>계획 대신 한 일</h3>${L1.map(l=>`<div class="leak" style="--c:${esc(cCol(l.a.c))}"><span>${esc(lblOf(l.p,l.s))}</span><span class="ar">→</span><span class="sw"></span><span>${esc(cName(l.a.c))}</span><b>${hrs(l.h)}</b></div>`).join('')||'<div class="empty">계획과 다르게 쓴 시간이 없어요</div>'}
+  <h3>계획 대신 한 일</h3>${L1.map(l=>`<div class="leak" style="--c:${esc(cCol(l.c))}"><span>${esc(lblOf(l.p,l.s))}</span><span class="ar">→</span><span class="sw"></span><span>${esc(cName(l.c))}</span><b>${hrs(l.h)}</b></div>`).join('')||'<div class="empty">계획과 다르게 쓴 시간이 없어요</div>'}
   <h3>계획 없던 시간에 한 일</h3>${L2.map(l=>`<div class="leak" style="--c:${esc(cCol(l.c))}"><span class="sw"></span><span>${esc(aName(l.c))} › ${esc(cName(l.c))}</span><b>${hrs(l.h)}</b></div>`).join('')||'<div class="empty">없어요</div>'}
   ${miss?'<p class="mut sm" style="margin:10px 0 0">기록 없는 계획은 가운데 ? 칸을 눌러 바로 체크할 수 있어요.</p>':''}</div>`;
 }
 function brushHTML(){
   const m=view.mode;const on=x=>brush&&brush.c===x&&!brush.t?'on':'';
-  let h=`<button class="chip tool ${!brush?'on':''}" data-a="brush" data-c="">손 모드</button><button class="chip tool ${on('erase')}" data-a="brush" data-c="erase">지우개</button>`;
+  let h=`<button class="chip tool ${!brush?'on':''}" data-a="brush" data-c="">손 모드</button><button class="chip tool ${on('erase')}" data-a="brush" data-c="erase">지우개</button><button class="chip tool ${view.stack?'on':''}" data-a="stack">겹쳐 칠하기</button>`;
   if(brush&&brush.t)h+=`<button class="chip task on" data-a="brush" data-c="">‘${esc(brush.t)}’ 배치 중 ✕</button>`;
   h+='<span class="sep"></span>';
   for(const a of areas()){const subs=subsOf(a.id);const sel=brush&&!brush.t&&cat(brush.c)&&areaId(brush.c)===a.id;
@@ -500,18 +514,19 @@ function popHTML(){
 function renderBrush(){$('#brushIn').innerHTML=brushHTML();const p=$('#pop');const h=popHTML();p.innerHTML=h;p.hidden=!h||view.tab!=='tt';
   if(h){const bt=$('#brush').getBoundingClientRect().top;p.style.bottom=(innerHeight-bt)+'px'}}
 function commitPaint(){
-  const {d}=drag;const a=Math.min(drag.s0,drag.s1),b=Math.max(drag.s0,drag.s1);const lay=drag.lay;if(lay==='res'||(lay!=='act'&&brush.c==='_x'))return;const er=brush.c==='erase'||drag.erase;
-  for(let s=a;s<=b;s++){
-    if(lay==='tpl'){const t=S.core.tpl[dow(d)]||(S.core.tpl[dow(d)]={});if(er)delete t[s];else t[s]={c:brush.c,t:brush.t||''}}
-    else if(lay==='plan'){const p=WD(d).plan[d]||(WD(d).plan[d]={});p[s]=er?0:{c:brush.c,t:brush.t||''}}
-    else{const x=WD(d).act[d]||(WD(d).act[d]={});if(er)delete x[s];else x[s]=brush.t?{c:brush.c,t:brush.t}:{c:brush.c}}}
+  const {d}=drag;const a=Math.min(drag.s0,drag.s1),b=Math.max(drag.s0,drag.s1);const lay=drag.lay;if(lay==='res'||(lay!=='act'&&brush.c==='_x'))return;
+  const vals=[];for(let s=a;s<=b;s++)vals.push(paintVal(d,s,lay));
+  for(let s=a;s<=b;s++){const v=vals[s-a]?clone(vals[s-a]):null;
+    if(lay==='tpl'){const t=S.core.tpl[dow(d)]||(S.core.tpl[dow(d)]={});if(v)t[s]=v;else delete t[s]}
+    else if(lay==='plan'){const p=WD(d).plan[d]||(WD(d).plan[d]={});p[s]=v||0}
+    else{const x=WD(d).act[d]||(WD(d).act[d]={});if(v)x[s]=v;else delete x[s]}}
   lay==='tpl'?touch('core'):touchD(d);
 }
 function bindGrid(){
   const cols=$('#cols');if(!cols)return;
   cols.addEventListener('pointerdown',e=>{const c=e.target.closest('.dc');if(!c)return;const s=slotAt(e.clientY-c.getBoundingClientRect().top);if(s<0)return;
     const lay=c.dataset.l||tgtLayer();const cur=brush&&brush.c!=='erase'&&lay!=='res'?(lay==='tpl'?(S.core.tpl[dow(c.dataset.d)]||{})[s]:lay==='plan'?planAt(c.dataset.d,s):actAt(c.dataset.d,s)):null;
-    drag={erase:!!(cur&&cur.c===brush.c),d:c.dataset.d,lay,s0:s,s1:s,x:e.clientX,y:e.clientY,moved:false,brush:!!brush&&lay!=='res',col:c};
+    drag={erase:catsOf(cur).includes(brush&&brush.c),d:c.dataset.d,lay,s0:s,s1:s,x:e.clientX,y:e.clientY,moved:false,brush:!!brush&&lay!=='res',col:c};
     if(drag.brush){e.preventDefault();try{c.setPointerCapture(e.pointerId)}catch(_){}c.innerHTML=colHTML(drag.d,c.dataset.l)}});
   cols.addEventListener('pointermove',e=>{if(!drag)return;if(Math.abs(e.clientY-drag.y)+Math.abs(e.clientX-drag.x)>8)drag.moved=true;
     if(drag.brush){const s=slotAt(e.clientY-drag.col.getBoundingClientRect().top);if(s>=0&&s!==drag.s1){drag.s1=s;drag.col.innerHTML=colHTML(drag.d,drag.col.dataset.l)}}});
@@ -525,7 +540,7 @@ function bindGrid(){
 /* ---------- sheets ---------- */
 function openSheet(html,c){ctx=c||null;$('#pn').innerHTML=html;$('#sh').classList.add('open')}
 function closeSheet(){$('#sh').classList.remove('open');ctx=null;if(pendingRender)safeRender()}
-const chipOf=(c,act,sel)=>`<button class="chip ${sel===c.id?'on':''}" data-a="${act}" data-c="${esc(c.id)}" style="--c:${esc(c.color)}"><span class="sw"></span>${esc(c.name)}</button>`;
+const chipOf=(c,act,sel)=>`<button class="chip ${(Array.isArray(sel)?sel.includes(c.id):sel===c.id)?'on':''}" data-a="${act}" data-c="${esc(c.id)}" style="--c:${esc(c.color)}"><span class="sw"></span>${esc(c.name)}</button>`;
 const newForm=(act,open,sel)=>`<div class="cnew" data-for="${act}" ${open?'':'hidden'}><input class="inp" id="cnn" placeholder="새 카테고리 이름 (예: 토익)" maxlength="20"><select class="inp" id="cna" aria-label="영역">${areas().map(a=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${esc(a.name)}</option>`).join('')}<option value="__new">새 영역으로</option></select><button class="btn" data-a="cnewOk">추가</button></div>`;
 const catChips=(sel,act)=>leaves().map(c=>chipOf(c,act,sel)).join('')+`<button class="chip tool" data-a="cnew">+ 직접 입력</button>`+newForm(act);
 function runAt(d,s,get){const v=get(s);if(!v)return null;let a=s,b=s+1;while(a>0&&sameP(get(a-1),v))a--;while(b<48&&sameP(get(b),v))b++;return {a,b,v}}
@@ -552,8 +567,8 @@ const rGet=()=>[+$('#ra').value,+$('#rb').value];
 function checkSheet(r,queue){
   openSheet(`<h3>${rng(r.a,r.b)} · ${esc(lblOf(r.p,r.a))}</h3><p class="mut sm">${fmtD(r.d)} · ${esc(aName(r.p.c))} › ${esc(cName(r.p.c))}${queue?` · 남은 확인 ${queue}개`:''}</p>
   <div class="ck3"><button class="y" data-a="ck" data-v="done">계획대로 했어요</button><button data-a="ck" data-v="half">절반 정도 했어요</button><button data-a="ck" data-v="miss">못 했어요</button></div>
-  <div id="inst" hidden><span class="lbl">대신 무엇을 했나요?</span><div class="grp">${catChips('','inst')}<button class="chip" data-a="inst" data-c="_x" style="--c:#c9c9c9"><span class="sw"></span>기억 안 남</button></div></div>
-  <div class="row" style="justify-content:space-between"><button class="btn s" data-a="close">닫기</button>${queue?'<button class="btn s" data-a="skip">건너뛰기</button>':''}</div>`,{type:'check',...r,queue:!!queue});
+  <div id="inst" hidden><span class="lbl">대신 무엇을 했나요?</span><div class="grp">${catChips([],'inst')}<button class="chip" data-a="instX" data-c="_x" style="--c:#c9c9c9"><span class="sw"></span>기억 안 남</button></div><div class="row" style="justify-content:flex-end;margin-bottom:8px"><button class="btn" data-a="instOk">고른 걸로 기록</button></div></div>
+  <div class="row" style="justify-content:space-between"><button class="btn s" data-a="close">닫기</button>${queue?'<button class="btn s" data-a="skip">건너뛰기</button>':''}</div>`,{type:'check',...r,queue:!!queue,cs:[]});
 }
 function setAct(d,a,b,v){const x=WD(d).act[d]||(WD(d).act[d]={});for(let s=a;s<b;s++){if(v)x[s]=clone(v);else delete x[s]}touchD(d)}
 function afterCheck(){if(ctx&&ctx.queue){const p=pendingRuns();if(p.length){render();return checkSheet(p[0],p.length)}}closeSheet();render()}
@@ -561,18 +576,18 @@ function blockEdit(d,r,m){
   const fromTpl=m==='plan'&&!(WD(d).plan[d]&&r.a in WD(d).plan[d]);
   openSheet(`<h3>${rng(r.a,r.b)} ${m==='act'?'실제 기록':'블록'}</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일 고정 일정':fmtD(d)}${fromTpl?' · 고정 일정에서 온 블록이라 여기서 바꾸면 이번 주만 바뀌어요':''}</p>
   <label class="lbl" for="bt">이름</label><input class="inp" id="bt" value="${esc(mealAuto(r.v)?'':r.v.t||'')}" placeholder="${esc(mealAuto(r.v)?mealOf(r.a)+' (시간에 따라 자동)':cName(r.v.c))}">
-  <span class="lbl">카테고리</span><div class="grp">${catChips(r.v.c,'bsel')}</div>
+  <span class="lbl">카테고리 · 여러 개 고르면 시간을 나눠 쓴 걸로 계산해요</span><div class="grp">${catChips(catsOf(r.v),'bsel')}</div>
   ${rangePicker(r.a,r.b)}
   ${m==='act'?`<div class="row" style="margin-top:10px"><button class="tg ${r.v.p?'on':''}" data-a="bhalf">절반만 했음</button></div>`:''}
-  <div class="row" style="margin-top:16px"><button class="btn w" data-a="bdel">삭제</button><span style="flex:1"></span><button class="btn s" data-a="close">취소</button><button class="btn" data-a="bsave">저장</button></div>`,{type:'bedit',d,a:r.a,b:r.b,m,c:r.v.c,r:r.v.r||'',p:!!r.v.p});
+  <div class="row" style="margin-top:16px"><button class="btn w" data-a="bdel">삭제</button><span style="flex:1"></span><button class="btn s" data-a="close">취소</button><button class="btn" data-a="bsave">저장</button></div>`,{type:'bedit',d,a:r.a,b:r.b,m,cs:catsOf(r.v),r:r.v.r||'',p:!!r.v.p});
   setTimeout(()=>{const i=$('#bt');if(i&&matchMedia('(hover:hover)').matches)i.focus()},60);
 }
 function fillSheet(d,s,m){
   openSheet(`<h3>${m==='act'?'실제로 한 일 기록':'무엇을 할까요?'}</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일':fmtD(d)}</p>
   ${m!=='act'?'<label class="lbl" for="ft">이름 (선택)</label><input class="inp" id="ft" placeholder="예: 기말 공부">':''}
-  <span class="lbl">카테고리</span><div class="grp">${catChips('','fsel')}${m==='act'?'<button class="chip" data-a="fsel" data-c="_x" style="--c:#c9c9c9"><span class="sw"></span>모름</button>':''}</div>
+  <span class="lbl">카테고리 · 여러 개 고를 수 있어요</span><div class="grp">${catChips([],'fsel')}${m==='act'?'<button class="chip" data-a="fsel" data-c="_x" style="--c:#c9c9c9"><span class="sw"></span>모름</button>':''}</div>
   ${rangePicker(s,Math.min(48,s+2))}
-  <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn s" data-a="close">취소</button><button class="btn" data-a="fok">넣기</button></div>`,{type:'fill',d,s,m,c:'',n:2});
+  <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn s" data-a="close">취소</button><button class="btn" data-a="fok">넣기</button></div>`,{type:'fill',d,s,m,cs:[],n:2});
 }
 function writeRange(m,d,a,b,v){
   if(m==='tpl'){const t=S.core.tpl[dow(d)]||(S.core.tpl[dow(d)]={});for(let s=a;s<b;s++){if(v)t[s]=clone(v);else delete t[s]}touch('core')}
@@ -637,8 +652,8 @@ function statHTML(){
 function revHTML(){
   const T=today();const d=view.rd||(new Date().getHours()<5?add(T,-1):T);view.rd=d;
   const r=WD(d).rev[d]||{good:'',why:[],tmr:'',score:0};const st=dayStats(d);
-  let P=0,A=0;for(let s=0;s<48;s++){if(planAt(d,s))P+=.5;const a=actAt(d,s);if(a&&a.c!=='_x')A+=.5}
-  const lk={};for(let s=0;s<48;s++){const p=planAt(d,s),a=actAt(d,s);if(p&&a&&areaId(a.c)!==areaId(p.c))lk[a.c]=(lk[a.c]||0)+.5}
+  let P=0,A=0;for(let s=0;s<48;s++){if(planAt(d,s))P+=.5;for(const q of parts(actAt(d,s)))A+=q.h}
+  const lk={};for(let s=0;s<48;s++){const p=planAt(d,s),a=actAt(d,s);if(p&&a)for(const q of parts(a))if(areaId(q.c)!==areaId(p.c))lk[q.c]=(lk[q.c]||0)+q.h}
   const top=Object.entries(lk).sort((a,b)=>b[1]-a[1])[0];
   const hist=[];for(const k in S.weeks)for(const x in S.weeks[k].rev)hist.push([x,S.weeks[k].rev[x]]);hist.sort((a,b)=>a[0]<b[0]?1:-1);
   return `<header class="top"><button class="nb" data-a="rd" data-n="-1" aria-label="전날">‹</button><h1>${fmtD(d)}</h1><button class="nb" data-a="rd" data-n="1" aria-label="다음 날" ${d>=T?'disabled style="opacity:.3"':''}>›</button><span class="sync" id="sync"><i></i>${syncText()}</span></header>
@@ -703,6 +718,7 @@ document.addEventListener('click',async e=>{
     case 'wk':{const n=+b.dataset.n;const off=view.cd?dow(view.cd):0;view.wk=n?add(view.wk,7*n):mon(today());view.cd=n?add(view.wk,off):today();render();if(!n)scrollNow();break}
     case 'mode':view.mode=b.dataset.m;if(brush&&brush.c==='_x'&&!['act','cmp'].includes(view.mode))brush=null;render();break;
     case 'brush':{const k=b.dataset.c;brush=!k||(brush&&brush.c===k&&!brush.t)?null:{c:k,t:''};view.pop=null;render();break}
+    case 'stack':view.stack=!view.stack;render();toast(view.stack?'이미 칠한 칸에 카테고리를 더해요':'칠하면 칸을 바꿔요');break;
     case 'barea':{view.pop=view.pop===b.dataset.c?null:b.dataset.c;renderBrush();break}
     case 'cday':view.cd=b.dataset.d;render();break;
     case 'pending':{const p=pendingRuns();if(p.length)checkSheet(p[0],p.length);break}
@@ -727,22 +743,22 @@ document.addEventListener('click',async e=>{
     case 'skip':{if(!c)break;const p=pendingRuns().filter(x=>!(x.d===c.d&&x.a===c.a));const i=p.findIndex(x=>x.d>c.d||(x.d===c.d&&x.a>c.a));if(i>=0)checkSheet(p[i],p.length-i);else closeSheet();break}
     case 'ck':{const v=b.dataset.v;if(v==='miss'){$('#inst').hidden=false;b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('y',x===b));break}
       setAct(c.d,c.a,c.b,v==='done'?{c:c.p.c}:{c:c.p.c,p:1});toast(v==='done'?'잘했어요! 계획대로 했어요':'절반도 충분히 의미 있어요');afterCheck();break}
-    case 'inst':setAct(c.d,c.a,c.b,{c:b.dataset.c});afterCheck();break;
+    case 'inst':case 'bsel':case 'fsel':{const k=b.dataset.c;c.cs=c.cs||[];const i=c.cs.indexOf(k);if(i>=0)c.cs.splice(i,1);else c.cs.push(k);b.classList.toggle('on',i<0);break}
+    case 'instX':setAct(c.d,c.a,c.b,{c:'_x'});afterCheck();break;
+    case 'instOk':if(!c.cs.length){toast('대신 한 일을 골라 주세요');break}setAct(c.d,c.a,c.b,multiVal(c.cs,{}));afterCheck();break;
     case 'aset':setAct(c.d,c.a,c.b,{c:b.dataset.c});closeSheet();render();break;
     case 'adel':setAct(c.d,c.a,c.b,null);closeSheet();render();break;
-    case 'bsel':c.c=b.dataset.c;b.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));break;
     case 'bdel':writeRange(c.m,c.d,c.a,c.b,null);closeSheet();render();break;
     case 'bsave':{const [na,nbv]=rGet();
       if(!(nbv>na)){toast('끝 시간이 시작보다 늦어야 해요');break}
-      const nv={c:c.c};const tt=$('#bt').value.trim();if(tt||c.m!=='act')nv.t=tt;if(c.r)nv.r=c.r;if(c.m==='act'&&c.p)nv.p=1;
+      if(!c.cs.length){toast('카테고리를 골라 주세요');break}const nv=multiVal(c.cs,{});const tt=$('#bt').value.trim();if(tt||c.m!=='act')nv.t=tt;if(c.r)nv.r=c.r;if(c.m==='act'&&c.p)nv.p=1;
       writeRange(c.m,c.d,c.a,c.b,null);writeRange(c.m,c.d,na,nbv,nv);closeSheet();render();break}
     case 'bhalf':c.p=!c.p;b.classList.toggle('on',c.p);break;
-    case 'fsel':c.c=b.dataset.c;b.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));break;
     case 'rlen':{const [a]=rGet();rSet(a,a+ +b.dataset.n);break}
     case 'rstep':{const [a,e2]=rGet();rSet(a,e2+ +b.dataset.n);break}
     case 'flen':c.n=+b.dataset.n;b.parentElement.querySelectorAll('.tg').forEach(x=>x.classList.toggle('on',x===b));break;
-    case 'fok':{if(!c.c){toast('카테고리를 골라 주세요');break}const t=$('#ft')?$('#ft').value.trim():'';const [fa,fb]=rGet();
-      writeRange(c.m,c.d,fa,fb,c.m==='act'?{c:c.c}:{c:c.c,t});closeSheet();render();break}
+    case 'fok':{if(!c.cs.length){toast('카테고리를 골라 주세요');break}const t=$('#ft')?$('#ft').value.trim():'';const [fa,fb]=rGet();
+      writeRange(c.m,c.d,fa,fb,multiVal(c.cs,c.m==='act'?{}:{t}));closeSheet();render();break}
     case 'slnow':{const nm=nowMin(),T=today();
       if(b.dataset.k==='b'){const d=nm>=720?add(T,1):T;const cur=sleepEff(d);WD(d).sleep[d]={b:nm>=720?nm-1440:nm,w:Math.max(cur.w,(nm>=720?0:nm)+30)};touchD(d);toast('잘 자요. 일어나면 [지금 일어났어요]를 눌러 주세요')}
       else{const cur=sleepEff(T);WD(T).sleep[T]={b:Math.min(cur.b,nm-30),w:nm};touchD(T);toast('좋은 아침이에요')}
