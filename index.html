@@ -30,7 +30,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .pill{height:32px;padding:0 12px;border-radius:16px;background:var(--card);border:1px solid var(--line);font-size:13px;font-weight:600;white-space:nowrap}
 .sync{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);white-space:nowrap}
 .sync i{width:8px;height:8px;border-radius:50%;background:var(--mut)}
-.sync.ok i{background:var(--ok)}.sync.err i{background:var(--warn)}
+.sync.ok i{background:var(--ok)}
+.sync.in{color:var(--acc-ink);font-weight:700;cursor:pointer}.sync.in i{background:var(--acc)}.sync.err i{background:var(--warn)}
 .bar{display:flex;gap:8px;align-items:center;margin:0 0 10px;flex-wrap:wrap}
 .seg{display:flex;background:var(--line2);border-radius:12px;padding:3px;gap:2px}
 .seg button{height:34px;padding:0 13px;border-radius:9px;font-size:14px;font-weight:600;color:var(--mut);white-space:nowrap}
@@ -290,8 +291,8 @@ async function flush(){
   }
   if(dirty.size){clearTimeout(ft);ft=setTimeout(flush,1500)}
 }
-function setSync(s){sync=s;const el=$('#sync');if(el){el.className='sync '+(s==='ok'?'ok':s==='err'?'err':'');el.lastChild.textContent=syncText()}}
-const syncText=()=>({ok:'계정에 저장됨',err:'저장 오류',local:'이 기기에만 저장',wait:'연결 중',slow:'연결이 느려요'})[sync]||'';
+function setSync(s){sync=s;const el=$('#sync');if(el){el.className='sync '+(s==='ok'?'ok':s==='err'?'err':s==='signin'?'in':'');el.lastChild.textContent=syncText()}}
+const syncText=()=>({ok:'계정에 저장됨',err:'저장 오류',local:'이 기기에만 저장',wait:'연결 중',slow:'연결이 느려요',signin:'구글 로그인하면 동기화'})[sync]||'';
 function applyRemote(id,snap){
   if(!snap||!snap.exists||(snap.metadata&&snap.metadata.hasPendingWrites))return;
   const k=id==='core'?'core':id.slice(2);if(dirty.has(k)||busy.has(k))return;
@@ -302,17 +303,54 @@ function applyRemote(id,snap){
 let subCore=null,subWk=null,subKey=null;
 function subWeek(wk){if(!R||subKey===wk)return;if(subWk)subWk();subKey=wk;subWk=R.col.doc('w-'+wk).onSnapshot(s=>applyRemote('w-'+wk,s),()=>setSync('err'))}
 let fresh=false;
+/* GitHub Pages 등 Claude 밖에서 열면 Firebase(구글 로그인)로 동기화 */
+const FB_CFG={apiKey:"AIzaSyApQnFNJJ12F0mwLhAKORSnHGy53N2CBNE",authDomain:"time-1a903.firebaseapp.com",projectId:"time-1a903",storageBucket:"time-1a903.firebasestorage.app",messagingSenderId:"3097438666",appId:"1:3097438666:web:4f9c1043b54716a0c78733"};
+const FB_MODE=/\.github\.io$/.test(location.hostname)||/[?&#]fb\b/.test(location.search+location.hash);
+const FBV='10.12.2',FBU='https://www.gstatic.com/firebasejs/'+FBV+'/';
+let FB=null;
+function localOnly(st){setSync(st);if(migrate())touch('core');if(fresh){saveAll();fresh=false}safeRender()}
 async function connect(){
+  if(FB_MODE)return connectFB();
   let db=null,user=null,id=null;
   try{if(window.claude&&window.claude.use){[db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);id=db&&user?await user.id():null}}catch(e){}
-  if(!db||!id){setSync('local');if(migrate())touch('core');if(fresh)saveAll();safeRender();return}
-  const col=db.collection('data/users/'+id);
+  if(!db||!id)return localOnly('local');
+  attach(db.collection('data/users/'+id));
+}
+async function connectFB(){
+  try{
+    const [A,U,F]=await Promise.all([import(FBU+'firebase-app.js'),import(FBU+'firebase-auth.js'),import(FBU+'firebase-firestore.js')]);
+    const app=A.initializeApp(FB_CFG),auth=U.getAuth(app),db=F.getFirestore(app);
+    FB={U,F,auth,db,user:null};
+    U.getRedirectResult(auth).catch(e=>toast('로그인 실패: '+(e.code||'')));
+    U.onAuthStateChanged(auth,u=>{
+      FB.user=u;
+      if(u){attach(fbCol(F,db,u.uid))}
+      else{detach();localOnly('signin')}
+    });
+  }catch(e){localOnly('local')}
+}
+function fbCol(F,db,uid){
+  const base=['users',uid,'data'];const ref=id=>F.doc(db,...base,id);
+  const snap=s=>({id:s.id,exists:s.exists(),data:()=>s.data(),metadata:s.metadata});
+  return {get:async()=>{const q=await F.getDocs(F.collection(db,...base));return {docs:q.docs.map(snap)}},
+    doc:id=>({set:v=>F.setDoc(ref(id),v),delete:()=>F.deleteDoc(ref(id)),get:async()=>snap(await F.getDoc(ref(id))),
+      onSnapshot:(n,e)=>F.onSnapshot(ref(id),s=>n(snap(s)),e)})};
+}
+function detach(){if(subCore)subCore();if(subWk)subWk();subCore=subWk=null;subKey=null;R=null}
+async function fbLogin(){
+  if(!FB){toast('잠시 후 다시 눌러 주세요');return}
+  const p=new FB.U.GoogleAuthProvider();
+  try{await FB.U.signInWithPopup(FB.auth,p)}
+  catch(e){if(e&&/popup-blocked|operation-not-supported|web-storage/.test(e.code||''))FB.U.signInWithRedirect(FB.auth,p);else if(e&&e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request')toast('로그인 실패: '+(e.code||e.message))}
+}
+async function attach(col){
+  detach();setSync('wait');
   const tm=setTimeout(()=>setSync('slow'),10000);
   let qs=null;
   for(let i=0;i<2&&!qs;i++){try{qs=await col.get()}catch(e){if(!e||e.code!=='unavailable'||i)break;await new Promise(r=>setTimeout(r,800+Math.random()*800))}}
   clearTimeout(tm);
-  if(!qs){setSync('err');if(migrate())touch('core');if(fresh)saveAll();safeRender();return}
-  R={col};
+  if(!qs)return localOnly('err');
+  R={col};fresh=false;
   const remote={};qs.docs.forEach(d=>{if(d.exists)remote[d.id]=d.data()});
   if(remote.core){
     S={core:normCore(clone(remote.core)),weeks:{}};LS.clear();LS.set('core',S.core);
@@ -476,7 +514,7 @@ function ttHTML(){
   if(S.core.sample)ban=`<div class="banner"><span>지금 보이는 건 예시 데이터예요.</span><button data-a="clrSample">예시 지우고 시작</button></div>`;
   else if(new Date().getHours()>=21&&!WD(T).rev[T])ban=`<div class="banner"><span>오늘 하루는 어땠어요? 1분 회고를 남겨요.</span><button data-a="goRev">회고 쓰기</button></div>`;
   const hint={tpl:'매주 반복되는 일정이에요. 여기서 칠한 칸은 '+(S.core.tplUntil?fmtD(S.core.tplUntil)+'까지 ':'')+'매주 계획에 자동으로 들어가요.'+(!tplOn(wk)?' 이 주는 적용 기간이 끝나서 계획에는 들어가지 않아요.':''),plan:'이번 주 계획이에요. 아래에서 카테고리를 고르고 칸을 끌어 칠하세요. 손 모드에서 칸을 누르면 수정해요.',act:'실제로 한 일이에요. 점선 블록을 눌러 계획대로 했는지 체크하거나, 카테고리를 골라 칠하세요.',cmp:'위에서 날짜를 골라 하루씩 비교해요. 가운데 줄: '+Object.values(RES).map(x=>x[0]+' '+x[1]).join(' · ')+'. 왼쪽을 칠하면 계획, 오른쪽을 칠하면 실제 기록이 바뀌어요.'}[m];
-  return `${ban}<div class="stk"><header class="top"><button class="nb" data-a="wk" data-n="-1" aria-label="지난주">‹</button><h1>${wkLabel(wk)}</h1><button class="nb" data-a="wk" data-n="1" aria-label="다음 주">›</button>${wk!==mon(T)?'<button class="pill" data-a="wk" data-n="0">오늘</button>':''}<span class="sync" id="sync"><i></i>${syncText()}</span></header>
+  return `${ban}<div class="stk"><header class="top"><button class="nb" data-a="wk" data-n="-1" aria-label="지난주">‹</button><h1>${wkLabel(wk)}</h1><button class="nb" data-a="wk" data-n="1" aria-label="다음 주">›</button>${wk!==mon(T)?'<button class="pill" data-a="wk" data-n="0">오늘</button>':''}<span class="sync" id="sync" data-a="syncTap" role="button"><i></i>${syncText()}</span></header>
   <div class="bar"><div class="seg">${MODES.map(([k,n])=>`<button data-a="mode" data-m="${k}" class="${m===k?'on':''}">${n}</button>`).join('')}</div><span class="sp"></span>
   ${pend?`<button class="pill pend" data-a="pending">확인할 계획 ${pend}</button>`:''}<button class="pill" data-a="sleep" data-d="${T}">수면${slept?'':'<span class="dot"></span>'}</button></div><div class="th">${hd}</div></div>
   <div class="tt ${brush?'paint':''}"><div class="tb" style="height:${L.H}px"><div class="tc" style="height:${L.H}px">${tl}</div><div class="ln">${ln}</div><div class="cols ${m==='cmp'?'day':''}" id="cols">${cols}</div></div></div>${m==='cmp'?dayCmpHTML(cd):''}
@@ -623,7 +661,7 @@ function todoHTML(){
   const item=t=>`<button class="tk ${t.done?'done':''}" data-a="task" data-id="${esc(t.id)}" style="--c:${esc(t.c?cCol(t.c):'var(--line)')}"><span class="sw"></span><span>${esc(t.t)}${hot(t)&&!t.urg&&!t.done?'<br><span class="sm" style="color:var(--warn)">마감 임박</span>':''}</span><span class="dd ${hot(t)&&!t.done?'hot':''}">${dd(t)}</span></button>`;
   const Q=[[1,1,'q1','지금 하기','중요하고 급한 일'],[1,0,'q2','계획에 넣기','중요하지만 급하지 않은 일 · 시간표에 배치하세요'],[0,1,'q3','짧게 처리','급하지만 덜 중요한 일'],[0,0,'q4','줄이거나 버리기','급하지도 중요하지도 않은 일']];
   const open=tasks.filter(t=>!t.done),done=tasks.filter(t=>t.done);
-  return `<header class="top"><h1>할 일</h1><span class="sync" id="sync"><i></i>${syncText()}</span></header>
+  return `<header class="top"><h1>할 일</h1><span class="sync" id="sync" data-a="syncTap" role="button"><i></i>${syncText()}</span></header>
   <form class="row" id="qadd" style="margin-bottom:12px;flex-wrap:nowrap"><input class="inp" id="qt" placeholder="할 일을 적고 추가하면 자세히 정할 수 있어요"><button class="btn" type="submit">추가</button></form>
   <div class="quad">${Q.map(([i,u,c,n,p])=>{const l=sort(open.filter(t=>!!t.imp===!!i&&!!t.urg===!!u));return `<div class="q ${c}"><h3>${n}</h3><p>${p}</p>${l.map(item).join('')||'<div class="empty">비어 있어요</div>'}</div>`}).join('')}</div>
   <div class="card" style="margin-top:12px"><button class="row" data-a="showDone" style="width:100%;justify-content:space-between"><h2 style="margin:0">완료한 일 ${done.length}개</h2><span class="mut">${view.showDone?'접기':'펼치기'}</span></button>${view.showDone?sort(done).map(item).join(''):''}</div>`;
@@ -639,7 +677,7 @@ function statHTML(){
   const avg=f=>sl.reduce((s,d)=>s+f(sleepOf(d)),0)/sl.length;
   const why={};for(const k in S.weeks)for(const d in S.weeks[k].rev){if(d<add(today(),-30))continue;(S.weeks[k].rev[d].why||[]).forEach(w=>why[w]=(why[w]||0)+1)}
   const wl=Object.entries(why).sort((a,b)=>b[1]-a[1]);const wmax=wl.length?wl[0][1]:1;
-  return `<header class="top"><button class="nb" data-a="wk" data-n="-1" aria-label="지난주">‹</button><h1>${wkLabel(wk)} 통계</h1><button class="nb" data-a="wk" data-n="1" aria-label="다음 주">›</button><span class="sync" id="sync"><i></i>${syncText()}</span></header>
+  return `<header class="top"><button class="nb" data-a="wk" data-n="-1" aria-label="지난주">‹</button><h1>${wkLabel(wk)} 통계</h1><button class="nb" data-a="wk" data-n="1" aria-label="다음 주">›</button><span class="sync" id="sync" data-a="syncTap" role="button"><i></i>${syncText()}</span></header>
   <div class="card"><div class="hero"><div class="big">${st.rate??'–'}<small>%</small></div><div><b>계획 달성률</b><br><span class="mut">${praise(st.rate)}</span></div></div>
   <div class="kpis"><div class="kpi"><b>${sk}일</b><span>연속 70% 이상</span></div><div class="kpi"><b>${rs}일</b><span>연속 회고</span></div><div class="kpi"><b>${hrs(st.miss)}</b><span>기록 안 한 계획</span></div></div>
   <p class="mut sm" style="margin:10px 0 0">계획과 같은 항목을 했을 때만 달성이에요. 다른 일을 했으면 같은 영역이라도 못 달성(0%)이고, 절반 체크는 50%예요.</p></div>
@@ -656,7 +694,7 @@ function revHTML(){
   const lk={};for(let s=0;s<48;s++){const p=planAt(d,s),a=actAt(d,s);if(p&&a)for(const q of parts(a))if(q.c!==p.c)lk[q.c]=(lk[q.c]||0)+q.h}
   const top=Object.entries(lk).sort((a,b)=>b[1]-a[1])[0];
   const hist=[];for(const k in S.weeks)for(const x in S.weeks[k].rev)hist.push([x,S.weeks[k].rev[x]]);hist.sort((a,b)=>a[0]<b[0]?1:-1);
-  return `<header class="top"><button class="nb" data-a="rd" data-n="-1" aria-label="전날">‹</button><h1>${fmtD(d)}</h1><button class="nb" data-a="rd" data-n="1" aria-label="다음 날" ${d>=T?'disabled style="opacity:.3"':''}>›</button><span class="sync" id="sync"><i></i>${syncText()}</span></header>
+  return `<header class="top"><button class="nb" data-a="rd" data-n="-1" aria-label="전날">‹</button><h1>${fmtD(d)}</h1><button class="nb" data-a="rd" data-n="1" aria-label="다음 날" ${d>=T?'disabled style="opacity:.3"':''}>›</button><span class="sync" id="sync" data-a="syncTap" role="button"><i></i>${syncText()}</span></header>
   <div class="card"><div class="hero"><div class="big">${st?st.rate:'–'}<small>%</small></div><div><b>오늘의 계획 달성률</b><br><span class="mut">${praise(st?st.rate:null)}</span></div></div>
   <div class="kpis"><div class="kpi"><b>${hrs(P)}</b><span>계획한 시간</span></div><div class="kpi"><b>${hrs(A)}</b><span>기록한 시간</span></div><div class="kpi"><b>${top?esc(cName(top[0])):'없음'}</b><span>${top?'가장 많이 샌 곳 '+hrs(top[1]):'샌 시간'}</span></div></div></div>
   <form class="card" id="revf"><h2>하루 회고</h2>
@@ -671,12 +709,13 @@ function setHTML(){
   const c=S.core;
   const ce=(x,sub)=>`<div class="ce ${sub?'sub':''}"><button class="swb" style="--c:${esc(x.color)}" data-a="cpal" data-id="${esc(x.id)}" aria-label="색 바꾸기"></button><input class="inp" data-f="cname" data-id="${esc(x.id)}" value="${esc(x.name)}" aria-label="이름">${sub?'':`<button class="tg" data-a="csub" data-id="${esc(x.id)}">+ 세부</button>`}<button class="x" data-a="cdel" data-id="${esc(x.id)}" aria-label="삭제">×</button></div>`;
   const tplN=Object.values(c.tpl).reduce((n,o)=>n+Object.keys(o||{}).length,0)/2;
-  return `<header class="top"><h1>설정</h1><span class="sync" id="sync"><i></i>${syncText()}</span></header>
+  return `<header class="top"><h1>설정</h1><span class="sync" id="sync" data-a="syncTap" role="button"><i></i>${syncText()}</span></header>
   <div class="card"><h2>카테고리</h2><p class="mut sm" style="margin-top:-4px">큰 영역과 세부 항목으로 나뉘어요. 통계는 영역별로, 시간표는 세부 항목 색으로 보여요.</p>${areas().map(a=>ce(a)+subsOf(a.id).map(s=>ce(s,1)).join('')).join('')}<button class="btn s" data-a="cadd" style="margin-top:8px">+ 영역 추가</button></div>
   <div class="card"><h2>고정 시간표</h2><p class="mut sm">수업처럼 매주 반복되는 일정 ${hrs(tplN)}이 매주 계획에 자동으로 들어가요.</p><div class="row" style="align-items:flex-end"><div><label class="lbl" for="tu">적용 마지막 날 (비우면 계속)</label><input class="inp" type="date" id="tu" value="${esc(c.tplUntil||'')}"></div><button class="btn s" data-a="tusave">기간 저장</button><button class="btn s" data-a="goTpl">고정 시간표 편집</button></div></div>
   <div class="card"><h2>기본 수면 시간</h2><p class="mut sm">‘지금 잘게요/일어났어요’를 누를 때 빈 쪽을 채우는 기본값이에요. 수면 기록은 시간표에 빗금으로 보여요.</p><div class="row"><div><label class="lbl" for="db">잠드는 시간</label><input class="inp" type="time" id="db" value="${hm(c.sleepDef.b)}"></div><div><label class="lbl" for="dw">일어나는 시간</label><input class="inp" type="time" id="dw" value="${hm(c.sleepDef.w)}"></div></div><button class="btn s" data-a="defsl" style="margin-top:10px">저장</button></div>
   <div class="card"><h2>화면</h2><div class="seg" style="display:inline-flex">${[['auto','시스템'],['light','라이트'],['dark','다크']].map(([k,n])=>`<button data-a="theme" data-t="${k}" class="${c.theme===k?'on':''}">${n}</button>`).join('')}</div></div>
-  <div class="card"><h2>데이터와 동기화</h2><p class="sm">${R?'Claude 계정에 저장되고 있어요. 휴대폰과 태블릿에서 같은 링크를 열면 같은 시간표가 보여요.':'지금은 이 기기(브라우저)에만 저장돼요. 다른 기기로 옮기려면 백업 텍스트를 복사해서 그 기기에서 복원하세요.'}</p>
+  <div class="card"><h2>데이터와 동기화</h2><p class="sm">${FB_MODE?(FB&&FB.user?`구글 계정(${esc(FB.user.email||'')})에 저장되고 있어요. 폰과 태블릿에서 이 주소를 열고 같은 구글 계정으로 로그인하면 같은 시간표가 보여요.`:'구글로 로그인하면 폰과 태블릿에서 자동으로 동기화돼요. 로그인 전에는 이 기기에만 저장되고, 처음 로그인할 때 이 기기 기록이 계정으로 올라가요(계정에 이미 기록이 있으면 계정 기록을 불러와요).'):R?'Claude 계정에 저장되고 있어요. 휴대폰과 태블릿에서 같은 링크를 열면 같은 시간표가 보여요.':'지금은 이 기기(브라우저)에만 저장돼요. 다른 기기로 옮기려면 백업 텍스트를 복사해서 그 기기에서 복원하세요.'}</p>
+  ${FB_MODE?`<div class="row" style="margin-bottom:10px">${FB&&FB.user?'<button class="btn s" data-a="logout">로그아웃</button>':'<button class="btn" data-a="login">구글로 로그인</button>'}</div>`:''}
   <div class="row"><button class="btn s" data-a="bk">백업 텍스트 복사</button><button class="btn s" data-a="rs">백업 붙여넣어 복원</button><button class="btn s" data-a="rf">파일에서 복원</button></div>
   <div class="row" style="margin-top:10px">${c.sample?'<button class="btn w" data-a="clrSample">예시 데이터 지우기</button>':''}<button class="btn w" data-a="wipe">모든 데이터 지우기</button></div></div>`;
 }
@@ -729,6 +768,9 @@ document.addEventListener('click',async e=>{
     case 'tusave':S.core.tplUntil=$('#tu').value;touch('core');toast(S.core.tplUntil?fmtD(S.core.tplUntil)+'까지 적용해요':'기간 없이 계속 적용해요');render();break;
     case 'goTpl':view.tab='tt';view.mode='tpl';render();break;
     case 'close':closeSheet();break;
+    case 'syncTap':if(FB_MODE&&!(FB&&FB.user))fbLogin();break;
+    case 'login':fbLogin();break;
+    case 'logout':if(FB){await FB.U.signOut(FB.auth);toast('로그아웃했어요. 기록은 이 기기에 남아 있어요')}break;
     case 'cnew':{const f=b.parentElement.querySelector('.cnew');f.hidden=false;f.querySelector('#cnn').focus();break}
     case 'bnew':view.pop=null;renderBrush();openSheet(`<h3>새 카테고리</h3><p class="mut sm">만들면 바로 칠할 수 있게 선택돼요.</p><div class="grp">${newForm('brush',true,b.dataset.ar)}</div>`);setTimeout(()=>{const i=$('#cnn');i&&i.focus()},50);break;
     case 'cnewOk':{const f=b.closest('.cnew');const name=f.querySelector('#cnn').value.trim();if(!name){toast('이름을 적어 주세요');break}
