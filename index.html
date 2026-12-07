@@ -384,7 +384,8 @@ const sameP=(x,y)=>!!x&&!!y&&x.c===y.c&&(x.t||'')===(y.t||'');
 
 /* ---------- timetable ---------- */
 function layout(wk){
-  const z=new Set();for(let h=0;h<24;h++){let all=true;for(let i=0;i<7&&all;i++){if(!sleepSegs(add(wk,i)).some(([a,b])=>a<=h*60&&b>=h*60+60))all=false}if(all)z.add(h)}
+  const z=new Set();for(let h=0;h<24;h++){let all=true;for(let i=0;i<7&&all;i++){const d=add(wk,i);if(!sleepSegs(d).some(([a,b])=>a<=h*60&&b>=h*60+60))all=false;
+    else for(const s of [2*h,2*h+1])if(planAt(d,s)||actAt(d,s)||(S.core.tpl[i]||{})[s]){all=false;break}}if(all)z.add(h)}
   const RH=innerWidth>=700?30:24,ZH=20,top=[],h=[],rows=[];let y=0;
   for(let hr=0;hr<24;hr++){if(z.has(hr)){rows.push({hr,y,h:ZH,z:1});top[2*hr]=y;h[2*hr]=ZH/2;top[2*hr+1]=y+ZH/2;h[2*hr+1]=ZH/2;y+=ZH}
     else{rows.push({hr,y,h:RH*2});top[2*hr]=y;h[2*hr]=RH;top[2*hr+1]=y+RH;h[2*hr+1]=RH;y+=RH*2}}
@@ -648,7 +649,7 @@ document.addEventListener('click',async e=>{
   switch(a){
     case 'wk':{const n=+b.dataset.n;view.wk=n?add(view.wk,7*n):mon(today());render();if(!n)scrollNow();break}
     case 'mode':view.mode=b.dataset.m;if(brush&&brush.c==='_x'&&!['act','cmp'].includes(view.mode))brush=null;render();break;
-    case 'brush':brush=b.dataset.c?{c:b.dataset.c,t:''}:null;render();break;
+    case 'brush':{const k=b.dataset.c;brush=!k||(brush&&brush.c===k&&!brush.t)?null:{c:k,t:''};render();break}
     case 'pending':{const p=pendingRuns();if(p.length)checkSheet(p[0],p.length);break}
     case 'sleep':sleepSheet(b.dataset.d);break;
     case 'clrSample':openSheet(`<h3>예시 데이터를 지울까요?</h3><p class="mut">예시 시간표, 기록, 할 일이 지워져요. 카테고리는 남아요.</p><div class="row" style="justify-content:flex-end"><button class="btn s" data-a="close">취소</button><button class="btn" data-a="clrOk">지우고 시작</button></div>`);break;
