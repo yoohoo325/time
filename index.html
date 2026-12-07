@@ -41,8 +41,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .banner{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--acc-soft);border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:14px}
 .banner button{font-weight:700;color:var(--acc-ink);white-space:nowrap}
 /* timetable */
-.tt{background:var(--card);border-radius:16px;border:1px solid var(--line);overflow:clip}
-.th{display:grid;grid-template-columns:30px repeat(7,minmax(0,1fr));position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.stk{position:sticky;top:0;z-index:10;background:var(--bg);margin:0 -12px;padding:0 12px}
+.stk .bar{margin-bottom:8px}
+.tt{background:var(--card);border-radius:0 0 16px 16px;border:1px solid var(--line);border-top:0;overflow:clip}
+.th{display:grid;grid-template-columns:30px repeat(7,minmax(0,1fr));background:var(--card);border:1px solid var(--line);border-radius:16px 16px 0 0}
 .dh{text-align:center;padding:6px 0 5px;line-height:1.15}
 .dh b{display:block;font-size:12px;font-weight:600;color:var(--mut)}
 .dh span{display:inline-grid;place-items:center;min-width:26px;height:26px;border-radius:13px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -52,17 +54,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .tb{position:relative}
 .tc{position:absolute;left:0;top:0;width:30px;touch-action:pan-y}
 .tl{position:absolute;left:0;width:30px;text-align:right;padding-right:5px;font-size:11px;color:var(--mut);transform:translateY(-7px);font-variant-numeric:tabular-nums}
-.tl.z{transform:none;font-size:9px;line-height:14px;opacity:.75}
+.tl.z{transform:translateY(-5px);font-size:9px;line-height:11px;opacity:.75}
 .ln{position:absolute;left:30px;right:0;top:0;pointer-events:none}
 .hl{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
-.hl:not(.z)::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px dashed var(--line2)}
-.hl.z{background:repeating-linear-gradient(135deg,var(--sleep) 0 4px,transparent 4px 8px);border-top-color:var(--line2)}
+.hl::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px dashed var(--line2)}
+.hl.z{background:color-mix(in srgb,var(--sleep) 55%,transparent);border-top-color:var(--line2)}
 .cols{position:absolute;left:30px;right:0;top:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 .dc{position:relative;border-left:1px solid var(--line2);touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .dc.today{background:color-mix(in srgb,var(--acc-soft) 45%,transparent)}
 .paint .dc{touch-action:none}
 .b{position:absolute;left:2px;right:2px;border-radius:5px;background:var(--c);color:#26292e;font-size:11px;line-height:1.2;padding:2px 3px;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}
 .b span{display:block;font-weight:600}
+.b small{display:block;font-size:10px;opacity:.75;margin-top:1px}
 .b.g{background:color-mix(in srgb,var(--c) 18%,transparent);border:1.5px dashed var(--c);color:var(--mut)}
 .b.p{background:repeating-linear-gradient(135deg,var(--c) 0 5px,color-mix(in srgb,var(--c) 45%,var(--card)) 5px 10px)}
 .b.L{right:50%;margin-right:1px}.b.R{left:50%;margin-left:1px}
@@ -224,7 +227,7 @@ function defCats(){
   return [...A('st','공부','#8ab6e8',['경영과학','무역학개론','마케팅','과제·기타']),...A('lf','생활','#9fd3c7',['식사','이동','준비·씻기','집안일']),...A('wk','일·활동','#f3d48a',['알바','동아리·모임']),...A('hl','운동','#b5cf8f',[]),...A('rs','휴식','#c7b5e8',['휴식','친구·약속','취미']),...A('ws','딴짓','#f2a7bf',['유튜브','SNS','게임'])];
 }
 function shade(hex){const n=parseInt(hex.slice(1),16);const f=v=>Math.round(v+(255-v)*.35);return '#'+[n>>16,(n>>8)&255,n&255].map(f).map(v=>pad(v.toString(16))).join('')}
-const defCore=()=>({v:1,cats:defCats(),tpl:{},tasks:[],sleepDef:{b:60,w:480},theme:'auto',sample:false});
+const defCore=()=>({v:1,cats:defCats(),tpl:{},tasks:[],sleepDef:{b:60,w:480},theme:'auto',sample:false,tplUntil:''});
 function normCore(c){c=c&&typeof c==='object'?c:{};const d=defCore();for(const k in d)if(c[k]===undefined)c[k]=d[k];if(!Array.isArray(c.cats))c.cats=d.cats;if(!Array.isArray(c.tasks))c.tasks=[];if(!c.tpl||typeof c.tpl!=='object')c.tpl={};return c}
 function normW(w){w=w&&typeof w==='object'?w:{};for(const k of['plan','act','sleep','rev'])if(!w[k]||typeof w[k]!=='object')w[k]={};return w}
 const cat=id=>S.core.cats.find(c=>c.id===id);
@@ -236,7 +239,8 @@ const cName=id=>id==='_x'?'모름':(cat(id)?.name||'삭제됨');
 const cCol=id=>cat(id)?.color||'#c9c9c9';
 const aName=id=>cName(areaId(id));
 const aCol=id=>cCol(areaId(id));
-function planAt(d,s){const p=WD(d).plan[d];if(p&&s in p)return p[s]||null;return (S.core.tpl[dow(d)]||{})[s]||null}
+const tplOn=d=>!S.core.tplUntil||d<=S.core.tplUntil;
+function planAt(d,s){const p=WD(d).plan[d];if(p&&s in p)return p[s]||null;return tplOn(d)?(S.core.tpl[dow(d)]||{})[s]||null:null}
 const actAt=(d,s)=>{const a=WD(d).act[d];return a&&a[s]||null};
 const sleepOf=d=>WD(d).sleep[d]||null;
 const sleepEff=d=>sleepOf(d)||S.core.sleepDef;
@@ -276,20 +280,20 @@ let fresh=false;
 async function connect(){
   let db=null,user=null,id=null;
   try{if(window.claude&&window.claude.use){[db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);id=db&&user?await user.id():null}}catch(e){}
-  if(!db||!id){setSync('local');if(fresh)saveAll();safeRender();return}
+  if(!db||!id){setSync('local');if(migrate())touch('core');if(fresh)saveAll();safeRender();return}
   const col=db.collection('data/users/'+id);
   const tm=setTimeout(()=>setSync('slow'),10000);
   let qs=null;
   for(let i=0;i<2&&!qs;i++){try{qs=await col.get()}catch(e){if(!e||e.code!=='unavailable'||i)break;await new Promise(r=>setTimeout(r,800+Math.random()*800))}}
   clearTimeout(tm);
-  if(!qs){setSync('err');if(fresh)saveAll();safeRender();return}
+  if(!qs){setSync('err');if(migrate())touch('core');if(fresh)saveAll();safeRender();return}
   R={col};
   const remote={};qs.docs.forEach(d=>{if(d.exists)remote[d.id]=d.data()});
   if(remote.core){
     S={core:normCore(clone(remote.core)),weeks:{}};LS.clear();LS.set('core',S.core);
     for(const k in remote)if(k.startsWith('w-')){S.weeks[k.slice(2)]=normW(clone(remote[k]));LS.set(k.replace('w-','w.'),S.weeks[k.slice(2)])}
-    applyTheme();setSync('ok');
-  }else{saveAll();setSync('ok')}
+    applyTheme();setSync('ok');if(migrate())touch('core');
+  }else{migrate();saveAll();setSync('ok')}
   subCore=col.doc('core').onSnapshot(s=>applyRemote('core',s),()=>setSync('err'));
   subWeek(view.wk);safeRender();
 }
@@ -300,9 +304,7 @@ function seedSample(){
   const c=S.core;c.sample=true;const wk=mon(today()),T=today(),nm=nowMin();
   let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
   const put=(o,a,b,v)=>{for(let s=a;s<b;s++)o[s]=v};
-  c.tpl={};for(let i=0;i<7;i++)c.tpl[i]={};
-  [[0,21,24,'st0','경영과학'],[2,21,24,'st0','경영과학'],[1,26,29,'st1','무역학개론'],[3,26,29,'st1','무역학개론'],[2,30,33,'st2','마케팅'],[4,30,33,'st2','마케팅'],[5,26,36,'wk0','알바'],[1,38,40,'hl','헬스'],[3,38,40,'hl','헬스']].forEach(([d,a,b,ci,t])=>put(c.tpl[d],a,b,{c:ci,t}));
-  for(let d=0;d<5;d++){put(c.tpl[d],24,26,{c:'lf0',t:'점심'});put(c.tpl[d],18,20,{c:'lf1',t:'등교'})}
+  migrate();
   const extra=[[0,28,32,'st0','기말 공부'],[0,40,44,'st3','시험 자료 정리'],[1,30,34,'st1','과제'],[1,42,45,'st0','기말 공부'],[2,36,40,'st0','기말 공부'],[3,30,34,'st2','팀플 자료조사'],[3,42,45,'st0','기말 공부'],[4,36,38,'rs1','친구 약속'],[6,20,26,'st0','기말 총정리'],[6,28,32,'st1','과제 마무리']];
   for(const k of [add(wk,-7),wk]){const w=W(k);
     for(let i=0;i<7;i++){const d=add(k,i);w.plan[d]={};put(w.plan[d],44,46,{c:'rs0',t:'쉬기'})}
@@ -315,10 +317,26 @@ function seedSample(){
   rv.forEach(([g,w_,t,sc],i)=>{const d=add(T,-1-i*2);W(mon(d)).rev[d]={good:g,why:w_,tmr:t,score:sc,at:Date.now()}});
   c.tasks=[{id:uid(),t:'종강테스트',c:'st3',imp:true,urg:true,due:T,done:false},{id:uid(),t:'경영과학 기말 공부하기',c:'st0',imp:true,urg:false,due:add(T,8),done:false},{id:uid(),t:'시험 자료 AI로 정리해 놓기',c:'st3',imp:true,urg:false,due:'',done:false},{id:uid(),t:'무역학개론 과제 제출',c:'st1',imp:true,urg:true,due:add(T,-2),done:true},{id:uid(),t:'마케팅 팀플 단톡 답장',c:'st2',imp:false,urg:true,due:add(T,1),done:false},{id:uid(),t:'유튜브 구독 정리',c:'ws0',imp:false,urg:false,due:'',done:false}];
 }
+/* 2026-2학기 수업 시간표 (12월 21일까지). 75분 수업은 30분 칸에 맞춰 끝을 올림 */
+const MY_TT=[[0,24,27,'경영과학','310관 921호'],[0,27,30,'마케팅','310관 922호'],[0,30,36,'다빈치예술여행','310관 B602호'],[0,36,38,'CAU세미나(2)','310관 928호'],
+  [1,22,26,'진로탐색과자기개발','303관(법학관) 803호'],[1,26,30,'글쓰기','303관(법학관) 209호'],[1,30,36,'무역학개론','310관 311호'],
+  [2,24,27,'경영과학','310관 921호'],[2,27,30,'마케팅','310관 922호'],[2,30,33,'회계학원론','310관 819호'],
+  [3,26,30,'사회봉사의이론과실천','310관 704호']];
+const SHORT={'진로탐색과자기개발':'진로탐색','사회봉사의이론과실천':'사회봉사','CAU세미나(2)':'CAU세미나'};
+function migrate(){
+  const c=S.core;if(c.imp1)return false;
+  let area=areas().find(a=>a.name==='공부')||areas().find(a=>a.name==='수업');
+  if(!area){area={id:uid(),name:'수업',color:'#8ab6e8',parent:null};c.cats.push(area)}
+  const pal=['#a6c8d8','#c9b6e4','#d8c49a','#9fd3c7','#f4b8a0','#b5cf8f','#f7c9d7'];let k=0;
+  for(const [d,a,b,full,room] of MY_TT){const nm=SHORT[full]||full;let ct=leaves().find(x=>x.name===nm);
+    if(!ct){ct={id:uid(),name:nm,color:pal[k++%pal.length],parent:area.id};c.cats.push(ct)}
+    const t=c.tpl[d]||(c.tpl[d]={});for(let s=a;s<b;s++)if(!t[s])t[s]={c:ct.id,t:full,r:room}}
+  c.tplUntil='2026-12-21';c.imp1=true;return true;
+}
 function clearSample(){
-  const keys=Object.keys(S.weeks);S.core.tpl={};S.core.tasks=[];S.core.sample=false;S.weeks={};
+  const keys=Object.keys(S.weeks);S.core.tasks=[];S.core.sample=false;S.weeks={};
   LS.clear();touch('core');if(R)keys.forEach(k=>R.col.doc('w-'+k).delete().catch(()=>{}));
-  toast('예시를 지웠어요. 설정에서 카테고리를 다듬고 [고정] 모드로 수업 시간표부터 칠해 보세요.');render();
+  toast('예시를 지웠어요. 고정 수업 시간표는 그대로 남아 있어요.');render();
 }
 
 /* ---------- stats ---------- */
@@ -358,17 +376,16 @@ const sameP=(x,y)=>!!x&&!!y&&x.c===y.c&&(x.t||'')===(y.t||'');
 /* ---------- timetable ---------- */
 function layout(wk){
   const z=new Set();for(let h=0;h<24;h++){let all=true;for(let i=0;i<7&&all;i++){if(!sleepSegs(add(wk,i)).some(([a,b])=>a<=h*60&&b>=h*60+60))all=false}if(all)z.add(h)}
-  const RH=innerWidth>=700?30:24,ZH=14,top=[],h=[],rows=[];let y=0;
+  const RH=innerWidth>=700?30:24,ZH=20,top=[],h=[],rows=[];let y=0;
   for(let hr=0;hr<24;hr++){if(z.has(hr)){rows.push({hr,y,h:ZH,z:1});top[2*hr]=y;h[2*hr]=ZH/2;top[2*hr+1]=y+ZH/2;h[2*hr+1]=ZH/2;y+=ZH}
     else{rows.push({hr,y,h:RH*2});top[2*hr]=y;h[2*hr]=RH;top[2*hr+1]=y+RH;h[2*hr+1]=RH;y+=RH*2}}
   return {z,top,h,rows,H:y};
 }
 const minY=m=>{const s=Math.max(0,Math.min(47,Math.floor(m/30)));return L.top[s]+L.h[s]*Math.min(1,(m-s*30)/30)};
-const inZ=s=>L.z.has(Math.floor(s/2));
 function slotAt(y){if(y<0||y>=L.H)return -1;for(let s=0;s<48;s++)if(y<L.top[s]+L.h[s])return s;return 47}
 const tgtLayer=()=>view.mode==='cmp'?'act':view.mode;
 function prevVal(d,s,layer){
-  if(!drag||!drag.brush||drag.d!==d||tgtLayer()!==layer||inZ(s))return undefined;
+  if(!drag||!drag.brush||drag.d!==d||tgtLayer()!==layer)return undefined;
   const a=Math.min(drag.s0,drag.s1),b=Math.max(drag.s0,drag.s1);if(s<a||s>b)return undefined;
   return brush.c==='erase'?null:(layer==='act'?{c:brush.c}:{c:brush.c,t:brush.t||''});
 }
@@ -376,12 +393,12 @@ function getL(d,s,layer){const pv=prevVal(d,s,layer);if(pv!==undefined)return pv
   return layer==='tpl'?(S.core.tpl[dow(d)]||{})[s]||null:layer==='plan'?planAt(d,s):actAt(d,s)}
 function runsOf(f){const out=[];let cur=null;for(let s=0;s<48;s++){const v=f(s);if(cur&&v&&v.k===cur.v.k)cur.b=s+1;else{if(cur)out.push(cur);cur=v?{a:s,b:s+1,v}:null}}if(cur)out.push(cur);return out}
 function blk(r,cls){const top=L.top[r.a],hh=L.top[r.b-1]+L.h[r.b-1]-top;const v=r.v;
-  return `<div class="b ${cls} ${v.cls||''}" style="top:${top+1}px;height:${Math.max(3,hh-2)}px;--c:${esc(v.col)}">${hh>=18?`<span>${esc(v.lb)}</span>`:''}</div>`}
+  return `<div class="b ${cls} ${v.cls||''}" style="top:${top+1}px;height:${Math.max(3,hh-2)}px;--c:${esc(v.col)}">${hh>=18?`<span>${esc(v.lb)}</span>`:''}${v.sub&&hh>=60?`<small>${esc(v.sub)}</small>`:''}</div>`}
 function colHTML(d){
   const T=today();let h='';
-  for(const [a,b,def,rec] of sleepSegs(d)){const y1=minY(a),y2=minY(b);const hh=y2-y1;if(hh<2)continue;
-    h+=`<div class="sl ${def?'d':''}" style="top:${y1}px;height:${hh}px">${hh>=26?(a===0?'기상 '+hm(rec.w):'취침 '+hm(rec.b)):''}</div>`}
-  const pv=(x,lay)=>x?{k:lay+x.c+'|'+(x.t||''),col:cCol(x.c),lb:x.t||cName(x.c)}:null;
+  for(const [a,b,def,rec] of sleepSegs(d)){if(def)continue;const y1=minY(a),y2=minY(b);const hh=y2-y1;if(hh<2)continue;
+    h+=`<div class="sl" style="top:${y1}px;height:${hh}px">${hh>=26?(a===0?'기상 '+hm(rec.w):'취침 '+hm(rec.b)):''}</div>`}
+  const pv=(x,lay)=>x?{k:lay+x.c+'|'+(x.t||''),col:cCol(x.c),lb:x.t||cName(x.c),sub:x.r||''}:null;
   const av=(d,s)=>{const x=getL(d,s,'act');return x?{k:'a'+x.c+(x.p?'p':''),col:cCol(x.c),lb:cName(x.c)+(x.p?' ½':''),cls:(x.p?'p':'')+(cat(x.c)?'':' x')}:null};
   const m=view.mode;
   if(m==='tpl')h+=runsOf(s=>pv(getL(d,s,'tpl'),'t')).map(r=>blk(r,'')).join('');
@@ -405,12 +422,12 @@ function ttHTML(){
   let ban='';
   if(S.core.sample)ban=`<div class="banner"><span>지금 보이는 건 예시 데이터예요.</span><button data-a="clrSample">예시 지우고 시작</button></div>`;
   else if(new Date().getHours()>=21&&!WD(T).rev[T])ban=`<div class="banner"><span>오늘 하루는 어땠어요? 1분 회고를 남겨요.</span><button data-a="goRev">회고 쓰기</button></div>`;
-  const hint={tpl:'매주 반복되는 일정이에요. 여기서 칠한 칸은 모든 주의 계획에 자동으로 들어가요.',plan:'이번 주 계획이에요. 아래에서 카테고리를 고르고 칸을 끌어 칠하세요. 손 모드에서 칸을 누르면 수정해요.',act:'실제로 한 일이에요. 점선 블록을 눌러 계획대로 했는지 체크하거나, 카테고리를 골라 칠하세요.',cmp:'왼쪽은 계획, 오른쪽은 실제예요.'}[m];
-  return `<header class="top"><button class="nb" data-a="wk" data-n="-1" aria-label="지난주">‹</button><h1>${wkLabel(wk)}</h1><button class="nb" data-a="wk" data-n="1" aria-label="다음 주">›</button>${wk!==mon(T)?'<button class="pill" data-a="wk" data-n="0">오늘</button>':''}<span class="sync" id="sync"><i></i>${syncText()}</span></header>
+  const hint={tpl:'매주 반복되는 일정이에요. 여기서 칠한 칸은 '+(S.core.tplUntil?fmtD(S.core.tplUntil)+'까지 ':'')+'매주 계획에 자동으로 들어가요.'+(!tplOn(wk)?' 이 주는 적용 기간이 끝나서 계획에는 들어가지 않아요.':''),plan:'이번 주 계획이에요. 아래에서 카테고리를 고르고 칸을 끌어 칠하세요. 손 모드에서 칸을 누르면 수정해요.',act:'실제로 한 일이에요. 점선 블록을 눌러 계획대로 했는지 체크하거나, 카테고리를 골라 칠하세요.',cmp:'왼쪽은 계획, 오른쪽은 실제예요.'}[m];
+  return `${ban}<div class="stk"><header class="top"><button class="nb" data-a="wk" data-n="-1" aria-label="지난주">‹</button><h1>${wkLabel(wk)}</h1><button class="nb" data-a="wk" data-n="1" aria-label="다음 주">›</button>${wk!==mon(T)?'<button class="pill" data-a="wk" data-n="0">오늘</button>':''}<span class="sync" id="sync"><i></i>${syncText()}</span></header>
   <div class="bar"><div class="seg">${MODES.map(([k,n])=>`<button data-a="mode" data-m="${k}" class="${m===k?'on':''}">${n}</button>`).join('')}</div><span class="sp"></span>
-  ${pend?`<button class="pill pend" data-a="pending">확인할 계획 ${pend}</button>`:''}<button class="pill" data-a="sleep" data-d="${T}">수면${slept?'':'<span class="dot"></span>'}</button></div>${ban}
-  <div class="tt ${brush?'paint':''}"><div class="th">${hd}</div><div class="tb" style="height:${L.H}px"><div class="tc" style="height:${L.H}px">${tl}</div><div class="ln">${ln}</div><div class="cols" id="cols">${cols}</div></div></div>
-  <p class="hint">${hint}${brush?' 칠하는 중에는 왼쪽 시간 열을 끌어 스크롤하세요.':''} 잠들어 있는 시간(빗금)은 1시간씩 작게 접혀요.</p>`;
+  ${pend?`<button class="pill pend" data-a="pending">확인할 계획 ${pend}</button>`:''}<button class="pill" data-a="sleep" data-d="${T}">수면${slept?'':'<span class="dot"></span>'}</button></div><div class="th">${hd}</div></div>
+  <div class="tt ${brush?'paint':''}"><div class="tb" style="height:${L.H}px"><div class="tc" style="height:${L.H}px">${tl}</div><div class="ln">${ln}</div><div class="cols" id="cols">${cols}</div></div></div>
+  <p class="hint">${hint}${brush?' 칠하는 중에는 왼쪽 시간 열을 끌어 스크롤하세요.':''} 평소 잠자는 시간대는 칸을 작게 줄여 보여 줘요. 30분 단위라 그대로 칠할 수 있고, 빗금은 기록한 수면이에요.</p>`;
 }
 function brushHTML(){
   const m=view.mode;const on=x=>brush&&brush.c===x&&!brush.t?'on':'';
@@ -424,7 +441,7 @@ function brushHTML(){
 }
 function commitPaint(){
   const {d}=drag;const a=Math.min(drag.s0,drag.s1),b=Math.max(drag.s0,drag.s1);const lay=tgtLayer();
-  for(let s=a;s<=b;s++){if(inZ(s))continue;
+  for(let s=a;s<=b;s++){
     if(lay==='tpl'){const t=S.core.tpl[dow(d)]||(S.core.tpl[dow(d)]={});if(brush.c==='erase')delete t[s];else t[s]={c:brush.c,t:brush.t||''}}
     else if(lay==='plan'){const p=WD(d).plan[d]||(WD(d).plan[d]={});p[s]=brush.c==='erase'?0:{c:brush.c,t:brush.t||''}}
     else{const x=WD(d).act[d]||(WD(d).act[d]={});if(brush.c==='erase')delete x[s];else x[s]={c:brush.c}}}
@@ -434,7 +451,7 @@ function bindGrid(){
   const cols=$('#cols');if(!cols)return;
   cols.addEventListener('pointerdown',e=>{const c=e.target.closest('.dc');if(!c)return;const s=slotAt(e.clientY-c.getBoundingClientRect().top);if(s<0)return;
     drag={d:c.dataset.d,s0:s,s1:s,x:e.clientX,y:e.clientY,moved:false,brush:!!brush,col:c};
-    if(brush){if(inZ(s)){drag=null;return}e.preventDefault();try{c.setPointerCapture(e.pointerId)}catch(_){}c.innerHTML=colHTML(drag.d)}});
+    if(brush){e.preventDefault();try{c.setPointerCapture(e.pointerId)}catch(_){}c.innerHTML=colHTML(drag.d)}});
   cols.addEventListener('pointermove',e=>{if(!drag)return;if(Math.abs(e.clientY-drag.y)+Math.abs(e.clientX-drag.x)>8)drag.moved=true;
     if(drag.brush){const s=slotAt(e.clientY-drag.col.getBoundingClientRect().top);if(s>=0&&s!==drag.s1){drag.s1=s;drag.col.innerHTML=colHTML(drag.d)}}});
   const end=e=>{if(!drag)return;const g=drag;
@@ -450,7 +467,6 @@ function closeSheet(){$('#sh').classList.remove('open');ctx=null;if(pendingRende
 const catChips=(sel,act)=>leaves().map(c=>`<button class="chip ${sel===c.id?'on':''}" data-a="${act}" data-c="${esc(c.id)}" style="--c:${esc(c.color)}"><span class="sw"></span>${esc(c.name)}</button>`).join('');
 function runAt(d,s,get){const v=get(s);if(!v)return null;let a=s,b=s+1;while(a>0&&sameP(get(a-1),v))a--;while(b<48&&sameP(get(b),v))b++;return {a,b,v}}
 function tap(d,s){
-  if(inZ(s))return sleepSheet(d);
   const m=view.mode,lay=tgtLayer();
   if(lay==='act'){const ar=runAt(d,s,i=>{const x=actAt(d,i);return x?{c:x.c,t:x.p?'p':''}:null});
     if(ar)return actEdit(d,ar);const pr=runAt(d,s,i=>planAt(d,i));if(pr)return checkSheet({d,a:pr.a,b:pr.b,p:pr.v});return fillSheet(d,s,'act')}
@@ -473,7 +489,7 @@ function blockEdit(d,r,m){
   <label class="lbl" for="bt">이름</label><input class="inp" id="bt" value="${esc(r.v.t||'')}" placeholder="${esc(cName(r.v.c))}">
   <span class="lbl">카테고리</span><div class="grp">${catChips(r.v.c,'bsel')}</div>
   <span class="lbl">시간</span><div class="row"><input class="inp" type="time" id="ba" step="1800" value="${hm(r.a*30)}" style="width:auto"> – <input class="inp" type="time" id="bb" step="1800" value="${hm(r.b*30)}" style="width:auto"></div>
-  <div class="row" style="margin-top:16px"><button class="btn w" data-a="bdel">삭제</button><span style="flex:1"></span><button class="btn s" data-a="close">취소</button><button class="btn" data-a="bsave">저장</button></div>`,{type:'bedit',d,a:r.a,b:r.b,m,c:r.v.c});
+  <div class="row" style="margin-top:16px"><button class="btn w" data-a="bdel">삭제</button><span style="flex:1"></span><button class="btn s" data-a="close">취소</button><button class="btn" data-a="bsave">저장</button></div>`,{type:'bedit',d,a:r.a,b:r.b,m,c:r.v.c,r:r.v.r||''});
 }
 function fillSheet(d,s,m){
   openSheet(`<h3>${hm(s*30)}부터 ${m==='act'?'실제로 한 일':'무엇을 할까요?'}</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일':fmtD(d)}</p>
@@ -566,7 +582,7 @@ function setHTML(){
   const tplN=Object.values(c.tpl).reduce((n,o)=>n+Object.keys(o||{}).length,0)/2;
   return `<header class="top"><h1>설정</h1><span class="sync" id="sync"><i></i>${syncText()}</span></header>
   <div class="card"><h2>카테고리</h2><p class="mut sm" style="margin-top:-4px">큰 영역과 세부 항목으로 나뉘어요. 통계는 영역별로, 시간표는 세부 항목 색으로 보여요.</p>${areas().map(a=>ce(a)+subsOf(a.id).map(s=>ce(s,1)).join('')).join('')}<button class="btn s" data-a="cadd" style="margin-top:8px">+ 영역 추가</button></div>
-  <div class="card"><h2>고정 시간표</h2><p class="mut sm">수업처럼 매주 반복되는 일정 ${hrs(tplN)}이 매주 계획에 자동으로 들어가요.</p><button class="btn s" data-a="goTpl">고정 시간표 편집</button></div>
+  <div class="card"><h2>고정 시간표</h2><p class="mut sm">수업처럼 매주 반복되는 일정 ${hrs(tplN)}이 매주 계획에 자동으로 들어가요.</p><div class="row" style="align-items:flex-end"><div><label class="lbl" for="tu">적용 마지막 날 (비우면 계속)</label><input class="inp" type="date" id="tu" value="${esc(c.tplUntil||'')}"></div><button class="btn s" data-a="tusave">기간 저장</button><button class="btn s" data-a="goTpl">고정 시간표 편집</button></div></div>
   <div class="card"><h2>기본 수면 시간</h2><p class="mut sm">기록이 없는 날은 이 시간으로 보여요. 일주일 내내 자고 있는 시간은 시간표에서 1시간 단위로 작게 접혀요.</p><div class="row"><div><label class="lbl" for="db">잠드는 시간</label><input class="inp" type="time" id="db" value="${hm(c.sleepDef.b)}"></div><div><label class="lbl" for="dw">일어나는 시간</label><input class="inp" type="time" id="dw" value="${hm(c.sleepDef.w)}"></div></div><button class="btn s" data-a="defsl" style="margin-top:10px">저장</button></div>
   <div class="card"><h2>화면</h2><div class="seg" style="display:inline-flex">${[['auto','시스템'],['light','라이트'],['dark','다크']].map(([k,n])=>`<button data-a="theme" data-t="${k}" class="${c.theme===k?'on':''}">${n}</button>`).join('')}</div></div>
   <div class="card"><h2>데이터와 동기화</h2><p class="sm">${R?'Claude 계정에 저장되고 있어요. 휴대폰과 태블릿에서 같은 링크를 열면 같은 시간표가 보여요.':'지금은 이 기기(브라우저)에만 저장돼요. 다른 기기로 옮기려면 백업 텍스트를 복사해서 그 기기에서 복원하세요.'}</p>
@@ -585,7 +601,7 @@ function render(){
   setSync(sync);
 }
 function safeRender(){const a=document.activeElement;if(drag||(ctx&&$('#sh').classList.contains('open'))||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&$('#app').contains(a))){pendingRender=true;return}render()}
-function scrollNow(){if(view.tab!=='tt'||view.wk!==mon(today())||!L)return;const c=$('#cols');if(!c)return;const y=c.getBoundingClientRect().top+scrollY+minY(nowMin())-180;scrollTo({top:Math.max(0,y)})}
+function scrollNow(){if(view.tab!=='tt'||view.wk!==mon(today())||!L)return;const c=$('#cols');if(!c)return;const st=$('.stk');const y=c.getBoundingClientRect().top+scrollY+minY(nowMin())-(st?st.offsetHeight:0)-60;scrollTo({top:Math.max(0,y)})}
 function applyTheme(){const t=S.core.theme,r=document.documentElement;if(t==='auto'){if(r.dataset.tpSet){delete r.dataset.theme;delete r.dataset.tpSet}}else{r.dataset.theme=t;r.dataset.tpSet='1'}}
 let tt=0;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2600)}
 async function backupText(){
@@ -613,6 +629,7 @@ document.addEventListener('click',async e=>{
     case 'clrSample':openSheet(`<h3>예시 데이터를 지울까요?</h3><p class="mut">예시 시간표, 기록, 할 일이 지워져요. 카테고리는 남아요.</p><div class="row" style="justify-content:flex-end"><button class="btn s" data-a="close">취소</button><button class="btn" data-a="clrOk">지우고 시작</button></div>`);break;
     case 'clrOk':closeSheet();clearSample();break;
     case 'goRev':view.tab='rev';view.rd=today();render();scrollTo({top:0});break;
+    case 'tusave':S.core.tplUntil=$('#tu').value;touch('core');toast(S.core.tplUntil?fmtD(S.core.tplUntil)+'까지 적용해요':'기간 없이 계속 적용해요');render();break;
     case 'goTpl':view.tab='tt';view.mode='tpl';render();break;
     case 'close':closeSheet();break;
     case 'skip':{if(!c)break;const p=pendingRuns().filter(x=>!(x.d===c.d&&x.a===c.a));const i=p.findIndex(x=>x.d>c.d||(x.d===c.d&&x.a>c.a));if(i>=0)checkSheet(p[i],p.length-i);else closeSheet();break}
@@ -625,7 +642,7 @@ document.addEventListener('click',async e=>{
     case 'bdel':writeRange(c.m,c.d,c.a,c.b,null);closeSheet();render();break;
     case 'bsave':{const na=Math.floor(toMin($('#ba').value)/30),nbv=$('#bb').value==='00:00'?48:Math.ceil(toMin($('#bb').value)/30);
       if(!(nbv>na)){toast('끝 시간이 시작보다 늦어야 해요');break}
-      writeRange(c.m,c.d,c.a,c.b,null);writeRange(c.m,c.d,na,nbv,{c:c.c,t:$('#bt').value.trim()});closeSheet();render();break}
+      writeRange(c.m,c.d,c.a,c.b,null);writeRange(c.m,c.d,na,nbv,c.r?{c:c.c,t:$('#bt').value.trim(),r:c.r}:{c:c.c,t:$('#bt').value.trim()});closeSheet();render();break}
     case 'fsel':c.c=b.dataset.c;b.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));break;
     case 'flen':c.n=+b.dataset.n;b.parentElement.querySelectorAll('.tg').forEach(x=>x.classList.toggle('on',x===b));break;
     case 'fok':{if(!c.c){toast('카테고리를 골라 주세요');break}const t=$('#ft')?$('#ft').value.trim():'';const e2=Math.min(48,c.s+c.n);
