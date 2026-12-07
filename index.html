@@ -45,6 +45,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .stk{position:sticky;top:0;z-index:10;background:var(--bg);margin:0 -12px;padding:0 12px}
 .stk .bar{margin-bottom:8px}
 .tt{background:var(--card);border-radius:0 0 16px 16px;border:1px solid var(--line);border-top:0;overflow:clip}
+.tt.swl{animation:swl .25s ease-out}.tt.swr{animation:swr .25s ease-out}
+@keyframes swl{from{opacity:.4;transform:translateX(24px)}}@keyframes swr{from{opacity:.4;transform:translateX(-24px)}}
+@media (prefers-reduced-motion:reduce){.tt.swl,.tt.swr{animation:none}}
 .th{display:grid;grid-template-columns:30px repeat(7,minmax(0,1fr));background:var(--card);border:1px solid var(--line);border-radius:16px 16px 0 0}
 .dh{text-align:center;padding:6px 0 5px;line-height:1.15}
 .dh b{display:block;font-size:12px;font-weight:600;color:var(--mut)}
@@ -518,7 +521,7 @@ function ttHTML(){
   <div class="bar"><div class="seg">${MODES.map(([k,n])=>`<button data-a="mode" data-m="${k}" class="${m===k?'on':''}">${n}</button>`).join('')}</div><span class="sp"></span>
   ${pend?`<button class="pill pend" data-a="pending">확인할 계획 ${pend}</button>`:''}<button class="pill" data-a="sleep" data-d="${T}">수면${slept?'':'<span class="dot"></span>'}</button></div><div class="th">${hd}</div></div>
   <div class="tt ${brush?'paint':''}"><div class="tb" style="height:${L.H}px"><div class="tc" style="height:${L.H}px">${tl}</div><div class="ln">${ln}</div><div class="cols ${m==='cmp'?'day':''}" id="cols">${cols}</div></div></div>${m==='cmp'?dayCmpHTML(cd):''}
-  <p class="hint">${hint}${brush?' 칠하는 중에는 왼쪽 시간 열을 끌어 스크롤하세요.':''} 0시~7시는 기록이 없는 시간이면 1시간을 30분 칸 크기로 줄여 보여요. 그 안에 일정을 넣으면 원래 크기로 돌아와요. 빗금은 기록한 수면이에요.</p>`;
+  <p class="hint">${hint}${brush?' 칠하는 중에는 왼쪽 시간 열을 끌어 스크롤하세요.':''} 0시~7시는 기록이 없는 시간이면 1시간을 30분 칸 크기로 줄여 보여요. 그 안에 일정을 넣으면 원래 크기로 돌아와요. 빗금은 기록한 수면이에요. 시간표를 옆으로 밀면 고정·계획·실제·비교 화면으로 넘어가요.</p>`;
 }
 function dayCmpHTML(d){
   const st=dayStats(d);let ok=0,miss=0;const lk={},ex={};
@@ -574,6 +577,20 @@ function bindGrid(){
     if(pendingRender)safeRender()};
   cols.addEventListener('pointerup',end);cols.addEventListener('pointercancel',end);
 }
+
+function setMode(m,dir){if(m===view.mode)return;view.mode=m;if(brush&&brush.c==='_x'&&!['act','cmp'].includes(m))brush=null;render();
+  if(dir){const t=document.querySelector('.tt');if(t){t.classList.add(dir>0?'swl':'swr');setTimeout(()=>t.classList.remove('swl','swr'),300)}}}
+/* 시간표 화면을 옆으로 밀면 고정·계획·실제·비교 사이를 이동 */
+let sw=null;
+document.addEventListener('touchstart',e=>{sw=null;if(view.tab!=='tt'||e.touches.length!==1||$('#sh').classList.contains('open'))return;
+  const t=e.target;if(!t.closest('.tt,.stk,.hint,.card')||t.closest('#brush,input,textarea,.sync'))return;
+  if(brush&&t.closest('.dc'))return; // 칠하는 중에는 칸 위 드래그는 칠하기
+  const p=e.touches[0];sw={x:p.clientX,y:p.clientY,t:Date.now()}},{passive:true});
+document.addEventListener('touchend',e=>{if(!sw)return;const p=e.changedTouches[0],dx=p.clientX-sw.x,dy=p.clientY-sw.y,dt=Date.now()-sw.t;sw=null;
+  if(dt>700||Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy)*1.6)return;
+  const i=MODES.findIndex(x=>x[0]===view.mode),j=i+(dx<0?1:-1);if(j<0||j>=MODES.length)return;
+  drag=null;setMode(MODES[j][0],dx<0?1:-1)},{passive:true});
+document.addEventListener('touchcancel',()=>{sw=null},{passive:true});
 
 /* ---------- sheets ---------- */
 function openSheet(html,c){ctx=c||null;$('#pn').innerHTML=html;$('#sh').classList.add('open')}
@@ -755,7 +772,7 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;const c=ctx;
   switch(a){
     case 'wk':{const n=+b.dataset.n;const off=view.cd?dow(view.cd):0;view.wk=n?add(view.wk,7*n):mon(today());view.cd=n?add(view.wk,off):today();render();if(!n)scrollNow();break}
-    case 'mode':view.mode=b.dataset.m;if(brush&&brush.c==='_x'&&!['act','cmp'].includes(view.mode))brush=null;render();break;
+    case 'mode':setMode(b.dataset.m);break;
     case 'brush':{const k=b.dataset.c;brush=!k||(brush&&brush.c===k&&!brush.t)?null:{c:k,t:''};view.pop=null;render();break}
     case 'stack':view.stack=!view.stack;render();toast(view.stack?'이미 칠한 칸에 카테고리를 더해요':'칠하면 칸을 바꿔요');break;
     case 'barea':{view.pop=view.pop===b.dataset.c?null:b.dataset.c;renderBrush();break}
