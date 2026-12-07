@@ -473,7 +473,18 @@ function tap(d,s){
   const get=i=>m==='tpl'?(S.core.tpl[dow(d)]||{})[i]||null:planAt(d,i);const r=runAt(d,s,get);
   if(r)return blockEdit(d,r,m);fillSheet(d,s,m);
 }
-const rng=(a,b)=>hm(a*30)+'–'+hm(b*30);
+const rng=(a,b)=>hm(a*30)+'–'+(b>=48?'24:00':hm(b*30));
+const durTxt=n=>{const h=Math.floor(n/2),m=n%2?'30분':'';return (h?h+'시간':'')+(h&&m?' ':'')+m};
+const LENS=[1,2,3,4,5,6,7,8,10,12];
+function rangePicker(a,b){
+  const opt=(f,t,sel)=>{let o='';for(let x=f;x<=t;x++)o+=`<option value="${x}" ${x===sel?'selected':''}>${x>=48?'24:00':hm(x*30)}</option>`;return o};
+  return `<span class="lbl">시간</span><div class="row"><select class="inp" id="ra" data-prev="${a}" style="width:auto" aria-label="시작">${opt(0,47,a)}</select><span>–</span><select class="inp" id="rb" style="width:auto" aria-label="끝">${opt(1,48,b)}</select><b id="rsum">${durTxt(b-a)}</b></div>
+  <div class="row" style="margin-top:8px"><button class="tg" data-a="rstep" data-n="-1">− 30분</button><button class="tg" data-a="rstep" data-n="1">+ 30분</button></div>
+  <div class="row" id="rlens" style="margin-top:8px">${LENS.map(n=>`<button class="tg ${b-a===n?'on':''}" data-a="rlen" data-n="${n}">${durTxt(n)}</button>`).join('')}</div>`;
+}
+function rSet(a,b){a=Math.max(0,Math.min(47,a));b=Math.max(a+1,Math.min(48,b));$('#ra').value=a;$('#rb').value=b;$('#rsum').textContent=durTxt(b-a);
+  document.querySelectorAll('#rlens .tg').forEach(x=>x.classList.toggle('on',+x.dataset.n===b-a))}
+const rGet=()=>[+$('#ra').value,+$('#rb').value];
 function checkSheet(r,queue){
   openSheet(`<h3>${rng(r.a,r.b)} · ${esc(r.p.t||cName(r.p.c))}</h3><p class="mut sm">${fmtD(r.d)} · ${esc(aName(r.p.c))} › ${esc(cName(r.p.c))}${queue?` · 남은 확인 ${queue}개`:''}</p>
   <div class="ck3"><button class="y" data-a="ck" data-v="done">계획대로 했어요</button><button data-a="ck" data-v="half">절반 정도 했어요</button><button data-a="ck" data-v="miss">못 했어요</button></div>
@@ -488,14 +499,14 @@ function blockEdit(d,r,m){
   openSheet(`<h3>${rng(r.a,r.b)} 블록</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일 고정 일정':fmtD(d)}${fromTpl?' · 고정 일정에서 온 블록이라 여기서 바꾸면 이번 주만 바뀌어요':''}</p>
   <label class="lbl" for="bt">이름</label><input class="inp" id="bt" value="${esc(r.v.t||'')}" placeholder="${esc(cName(r.v.c))}">
   <span class="lbl">카테고리</span><div class="grp">${catChips(r.v.c,'bsel')}</div>
-  <span class="lbl">시간</span><div class="row"><input class="inp" type="time" id="ba" step="1800" value="${hm(r.a*30)}" style="width:auto"> – <input class="inp" type="time" id="bb" step="1800" value="${hm(r.b*30)}" style="width:auto"></div>
+  ${rangePicker(r.a,r.b)}
   <div class="row" style="margin-top:16px"><button class="btn w" data-a="bdel">삭제</button><span style="flex:1"></span><button class="btn s" data-a="close">취소</button><button class="btn" data-a="bsave">저장</button></div>`,{type:'bedit',d,a:r.a,b:r.b,m,c:r.v.c,r:r.v.r||''});
 }
 function fillSheet(d,s,m){
-  openSheet(`<h3>${hm(s*30)}부터 ${m==='act'?'실제로 한 일':'무엇을 할까요?'}</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일':fmtD(d)}</p>
+  openSheet(`<h3>${m==='act'?'실제로 한 일 기록':'무엇을 할까요?'}</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일':fmtD(d)}</p>
   ${m!=='act'?'<label class="lbl" for="ft">이름 (선택)</label><input class="inp" id="ft" placeholder="예: 기말 공부">':''}
   <span class="lbl">카테고리</span><div class="grp">${catChips('','fsel')}${m==='act'?'<button class="chip" data-a="fsel" data-c="_x" style="--c:#c9c9c9"><span class="sw"></span>모름</button>':''}</div>
-  <span class="lbl">길이</span><div class="row">${[1,2,3,4,6].map(n=>`<button class="tg ${n===2?'on':''}" data-a="flen" data-n="${n}">${n*30>=60?(n/2)+'시간':'30분'}</button>`).join('')}</div>
+  ${rangePicker(s,Math.min(48,s+2))}
   <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn s" data-a="close">취소</button><button class="btn" data-a="fok">넣기</button></div>`,{type:'fill',d,s,m,c:'',n:2});
 }
 function writeRange(m,d,a,b,v){
@@ -640,13 +651,15 @@ document.addEventListener('click',async e=>{
     case 'adel':setAct(c.d,c.a,c.b,null);closeSheet();render();break;
     case 'bsel':c.c=b.dataset.c;b.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));break;
     case 'bdel':writeRange(c.m,c.d,c.a,c.b,null);closeSheet();render();break;
-    case 'bsave':{const na=Math.floor(toMin($('#ba').value)/30),nbv=$('#bb').value==='00:00'?48:Math.ceil(toMin($('#bb').value)/30);
+    case 'bsave':{const [na,nbv]=rGet();
       if(!(nbv>na)){toast('끝 시간이 시작보다 늦어야 해요');break}
       writeRange(c.m,c.d,c.a,c.b,null);writeRange(c.m,c.d,na,nbv,c.r?{c:c.c,t:$('#bt').value.trim(),r:c.r}:{c:c.c,t:$('#bt').value.trim()});closeSheet();render();break}
     case 'fsel':c.c=b.dataset.c;b.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));break;
+    case 'rlen':{const [a]=rGet();rSet(a,a+ +b.dataset.n);break}
+    case 'rstep':{const [a,e2]=rGet();rSet(a,e2+ +b.dataset.n);break}
     case 'flen':c.n=+b.dataset.n;b.parentElement.querySelectorAll('.tg').forEach(x=>x.classList.toggle('on',x===b));break;
-    case 'fok':{if(!c.c){toast('카테고리를 골라 주세요');break}const t=$('#ft')?$('#ft').value.trim():'';const e2=Math.min(48,c.s+c.n);
-      writeRange(c.m,c.d,c.s,e2,c.m==='act'?{c:c.c}:{c:c.c,t});closeSheet();render();break}
+    case 'fok':{if(!c.c){toast('카테고리를 골라 주세요');break}const t=$('#ft')?$('#ft').value.trim():'';const [fa,fb]=rGet();
+      writeRange(c.m,c.d,fa,fb,c.m==='act'?{c:c.c}:{c:c.c,t});closeSheet();render();break}
     case 'slnow':{const nm=nowMin(),T=today();
       if(b.dataset.k==='b'){const d=nm>=720?add(T,1):T;const cur=sleepEff(d);WD(d).sleep[d]={b:nm>=720?nm-1440:nm,w:Math.max(cur.w,(nm>=720?0:nm)+30)};touchD(d);toast('잘 자요. 일어나면 [지금 일어났어요]를 눌러 주세요')}
       else{const cur=sleepEff(T);WD(T).sleep[T]={b:Math.min(cur.b,nm-30),w:nm};touchD(T);toast('좋은 아침이에요')}
@@ -682,6 +695,8 @@ document.addEventListener('click',async e=>{
   }
 });
 document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='ra'){const len=Math.max(1,+$('#rb').value-(+t.dataset.prev));rSet(+t.value,+t.value+len);t.dataset.prev=t.value}
+  if(t.id==='rb'){const [a,b2]=rGet();rSet(a,b2)}
   if(t.dataset.f==='cname'){const x=cat(t.dataset.id);if(x&&t.value.trim()){x.name=t.value.trim();touch('core')}}
   if(t.id==='file'&&t.files[0]){t.files[0].text().then(restore);t.value=''}});
 document.addEventListener('focusout',()=>{setTimeout(()=>{if(pendingRender)safeRender()},50)});
