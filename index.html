@@ -395,13 +395,13 @@ function pendingRuns(){
       if(e<=lim){let any=false;for(let i=s;i<e;i++)if(actAt(d,i)){any=true;break}if(!any)out.push({d,a:s,b:e,p})}s=e}}
   return out;
 }
-const sameP=(x,y)=>!!x&&!!y&&x.c===y.c&&(x.t||'')===(y.t||'');
+const sameP=(x,y)=>!!x&&!!y&&x.c===y.c&&(x.t||'')===(y.t||'')&&!!x.p===!!y.p;
 
 /* ---------- timetable ---------- */
 function layout(wk){
-  const z=new Set();for(let h=0;h<24;h++){let all=true;for(let i=0;i<7&&all;i++){const d=add(wk,i);if(!sleepSegs(d).some(([a,b])=>a<=h*60&&b>=h*60+60))all=false;
-    else for(const s of [2*h,2*h+1])if(planAt(d,s)||actAt(d,s)||(S.core.tpl[i]||{})[s]){all=false;break}}if(all)z.add(h)}
-  const RH=innerWidth>=700?30:24,ZH=20,top=[],h=[],rows=[];let y=0;
+  const z=new Set();for(let h=0;h<7;h++){let empty=true;for(let i=0;i<7&&empty;i++){const d=add(wk,i);
+    for(const s of [2*h,2*h+1])if(planAt(d,s)||actAt(d,s)||(S.core.tpl[i]||{})[s]){empty=false;break}}if(empty)z.add(h)}
+  const RH=innerWidth>=700?30:24,ZH=RH,top=[],h=[],rows=[];let y=0;
   for(let hr=0;hr<24;hr++){if(z.has(hr)){rows.push({hr,y,h:ZH,z:1});top[2*hr]=y;h[2*hr]=ZH/2;top[2*hr+1]=y+ZH/2;h[2*hr+1]=ZH/2;y+=ZH}
     else{rows.push({hr,y,h:RH*2});top[2*hr]=y;h[2*hr]=RH;top[2*hr+1]=y+RH;h[2*hr+1]=RH;y+=RH*2}}
   return {z,top,h,rows,H:y};
@@ -412,7 +412,7 @@ const tgtLayer=()=>view.mode==='cmp'?'act':view.mode;
 function prevVal(d,s,layer){
   if(!drag||!drag.brush||drag.d!==d||drag.lay!==layer)return undefined;
   const a=Math.min(drag.s0,drag.s1),b=Math.max(drag.s0,drag.s1);if(s<a||s>b)return undefined;
-  return brush.c==='erase'?null:(layer==='act'?{c:brush.c}:{c:brush.c,t:brush.t||''});
+  return brush.c==='erase'||drag.erase?null:(layer==='act'?(brush.t?{c:brush.c,t:brush.t}:{c:brush.c}):{c:brush.c,t:brush.t||''});
 }
 function getL(d,s,layer){const pv=prevVal(d,s,layer);if(pv!==undefined)return pv;
   return layer==='tpl'?(S.core.tpl[dow(d)]||{})[s]||null:layer==='plan'?planAt(d,s):actAt(d,s)}
@@ -434,7 +434,7 @@ function colHTML(d,lay){
   for(const [a,b,def,rec] of sleepSegs(d)){if(def)continue;const y1=minY(a),y2=minY(b);const hh=y2-y1;if(hh<2)continue;
     h+=`<div class="sl" style="top:${y1}px;height:${hh}px">${hh>=26?(a===0?'기상 '+hm(rec.w):'취침 '+hm(rec.b)):''}</div>`}
   const pv=(x,lay)=>x?{k:lay+x.c+'|'+(mealAuto(x)?'':x.t||''),col:cCol(x.c),lb:x.t||cName(x.c),sub:x.r||'',meal:mealAuto(x)}:null;
-  const av=(d,s)=>{const x=getL(d,s,'act');return x?{k:'a'+x.c+(x.p?'p':''),col:cCol(x.c),lb:cName(x.c)+(x.p?' ½':''),meal:mealAuto(x),half:!!x.p,cls:(x.p?'p':'')+(cat(x.c)?'':' x')}:null};
+  const av=(d,s)=>{const x=getL(d,s,'act');return x?{k:'a'+x.c+(x.p?'p':'')+'|'+(mealAuto(x)?'':x.t||''),col:cCol(x.c),lb:(x.t||cName(x.c))+(x.p?' ½':''),meal:mealAuto(x),half:!!x.p,cls:(x.p?'p':'')+(cat(x.c)?'':' x')}:null};
   const m=lay||view.mode;
   if(m==='tpl')h+=runsOf(s=>pv(getL(d,s,'tpl'),'t')).map(r=>blk(r,'')).join('');
   else if(m==='plan')h+=runsOf(s=>pv(getL(d,s,'plan'),'p')).map(r=>blk(r,'')).join('');
@@ -466,7 +466,7 @@ function ttHTML(){
   <div class="bar"><div class="seg">${MODES.map(([k,n])=>`<button data-a="mode" data-m="${k}" class="${m===k?'on':''}">${n}</button>`).join('')}</div><span class="sp"></span>
   ${pend?`<button class="pill pend" data-a="pending">확인할 계획 ${pend}</button>`:''}<button class="pill" data-a="sleep" data-d="${T}">수면${slept?'':'<span class="dot"></span>'}</button></div><div class="th">${hd}</div></div>
   <div class="tt ${brush?'paint':''}"><div class="tb" style="height:${L.H}px"><div class="tc" style="height:${L.H}px">${tl}</div><div class="ln">${ln}</div><div class="cols ${m==='cmp'?'day':''}" id="cols">${cols}</div></div></div>${m==='cmp'?dayCmpHTML(cd):''}
-  <p class="hint">${hint}${brush?' 칠하는 중에는 왼쪽 시간 열을 끌어 스크롤하세요.':''} 평소 잠자는 시간대는 칸을 작게 줄여 보여 줘요. 30분 단위라 그대로 칠할 수 있고, 빗금은 기록한 수면이에요.</p>`;
+  <p class="hint">${hint}${brush?' 칠하는 중에는 왼쪽 시간 열을 끌어 스크롤하세요.':''} 0시~7시는 기록이 없는 시간이면 1시간을 30분 칸 크기로 줄여 보여요. 그 안에 일정을 넣으면 원래 크기로 돌아와요. 빗금은 기록한 수면이에요.</p>`;
 }
 function dayCmpHTML(d){
   const st=dayStats(d);let ok=0,miss=0;const lk={},ex={};
@@ -500,17 +500,18 @@ function popHTML(){
 function renderBrush(){$('#brushIn').innerHTML=brushHTML();const p=$('#pop');const h=popHTML();p.innerHTML=h;p.hidden=!h||view.tab!=='tt';
   if(h){const bt=$('#brush').getBoundingClientRect().top;p.style.bottom=(innerHeight-bt)+'px'}}
 function commitPaint(){
-  const {d}=drag;const a=Math.min(drag.s0,drag.s1),b=Math.max(drag.s0,drag.s1);const lay=drag.lay;if(lay==='res'||(lay!=='act'&&brush.c==='_x'))return;
+  const {d}=drag;const a=Math.min(drag.s0,drag.s1),b=Math.max(drag.s0,drag.s1);const lay=drag.lay;if(lay==='res'||(lay!=='act'&&brush.c==='_x'))return;const er=brush.c==='erase'||drag.erase;
   for(let s=a;s<=b;s++){
-    if(lay==='tpl'){const t=S.core.tpl[dow(d)]||(S.core.tpl[dow(d)]={});if(brush.c==='erase')delete t[s];else t[s]={c:brush.c,t:brush.t||''}}
-    else if(lay==='plan'){const p=WD(d).plan[d]||(WD(d).plan[d]={});p[s]=brush.c==='erase'?0:{c:brush.c,t:brush.t||''}}
-    else{const x=WD(d).act[d]||(WD(d).act[d]={});if(brush.c==='erase')delete x[s];else x[s]={c:brush.c}}}
+    if(lay==='tpl'){const t=S.core.tpl[dow(d)]||(S.core.tpl[dow(d)]={});if(er)delete t[s];else t[s]={c:brush.c,t:brush.t||''}}
+    else if(lay==='plan'){const p=WD(d).plan[d]||(WD(d).plan[d]={});p[s]=er?0:{c:brush.c,t:brush.t||''}}
+    else{const x=WD(d).act[d]||(WD(d).act[d]={});if(er)delete x[s];else x[s]=brush.t?{c:brush.c,t:brush.t}:{c:brush.c}}}
   lay==='tpl'?touch('core'):touchD(d);
 }
 function bindGrid(){
   const cols=$('#cols');if(!cols)return;
   cols.addEventListener('pointerdown',e=>{const c=e.target.closest('.dc');if(!c)return;const s=slotAt(e.clientY-c.getBoundingClientRect().top);if(s<0)return;
-    const lay=c.dataset.l||tgtLayer();drag={d:c.dataset.d,lay,s0:s,s1:s,x:e.clientX,y:e.clientY,moved:false,brush:!!brush&&lay!=='res',col:c};
+    const lay=c.dataset.l||tgtLayer();const cur=brush&&brush.c!=='erase'&&lay!=='res'?(lay==='tpl'?(S.core.tpl[dow(c.dataset.d)]||{})[s]:lay==='plan'?planAt(c.dataset.d,s):actAt(c.dataset.d,s)):null;
+    drag={erase:!!(cur&&cur.c===brush.c),d:c.dataset.d,lay,s0:s,s1:s,x:e.clientX,y:e.clientY,moved:false,brush:!!brush&&lay!=='res',col:c};
     if(drag.brush){e.preventDefault();try{c.setPointerCapture(e.pointerId)}catch(_){}c.innerHTML=colHTML(drag.d,c.dataset.l)}});
   cols.addEventListener('pointermove',e=>{if(!drag)return;if(Math.abs(e.clientY-drag.y)+Math.abs(e.clientX-drag.x)>8)drag.moved=true;
     if(drag.brush){const s=slotAt(e.clientY-drag.col.getBoundingClientRect().top);if(s>=0&&s!==drag.s1){drag.s1=s;drag.col.innerHTML=colHTML(drag.d,drag.col.dataset.l)}}});
@@ -531,8 +532,8 @@ function runAt(d,s,get){const v=get(s);if(!v)return null;let a=s,b=s+1;while(a>0
 function tap(d,s,lay){
   lay=lay||tgtLayer();const m=lay==='act'?'act':lay==='plan'?'plan':view.mode;
   if(lay==='res'){const pr=runAt(d,s,i=>planAt(d,i));if(pr&&stOf(d,s))return checkSheet({d,a:pr.a,b:pr.b,p:pr.v});return}
-  if(lay==='act'){const ar=runAt(d,s,i=>{const x=actAt(d,i);return x?{c:x.c,t:x.p?'p':''}:null});
-    if(ar)return actEdit(d,ar);const pr=runAt(d,s,i=>planAt(d,i));if(pr)return checkSheet({d,a:pr.a,b:pr.b,p:pr.v});return fillSheet(d,s,'act')}
+  if(lay==='act'){const ar=runAt(d,s,i=>actAt(d,i));
+    if(ar)return blockEdit(d,ar,'act');const pr=runAt(d,s,i=>planAt(d,i));if(pr)return checkSheet({d,a:pr.a,b:pr.b,p:pr.v});return fillSheet(d,s,'act')}
   const get=i=>m==='tpl'?(S.core.tpl[dow(d)]||{})[i]||null:planAt(d,i);const r=runAt(d,s,get);
   if(r)return blockEdit(d,r,m);fillSheet(d,s,m);
 }
@@ -556,14 +557,15 @@ function checkSheet(r,queue){
 }
 function setAct(d,a,b,v){const x=WD(d).act[d]||(WD(d).act[d]={});for(let s=a;s<b;s++){if(v)x[s]=clone(v);else delete x[s]}touchD(d)}
 function afterCheck(){if(ctx&&ctx.queue){const p=pendingRuns();if(p.length){render();return checkSheet(p[0],p.length)}}closeSheet();render()}
-function actEdit(d,r){openSheet(`<h3>${rng(r.a,r.b)} · 실제 기록</h3><p class="mut sm">${fmtD(d)} · 지금: ${esc(cName(r.v.c))}${r.v.t?' (절반)':''}</p><span class="lbl">다른 카테고리로 바꾸기</span><div class="grp">${catChips(r.v.c,'aset')}</div><div class="row"><button class="btn w" data-a="adel">기록 지우기</button><span class="sp" style="flex:1"></span><button class="btn s" data-a="close">닫기</button></div>`,{type:'aedit',d,a:r.a,b:r.b})}
 function blockEdit(d,r,m){
   const fromTpl=m==='plan'&&!(WD(d).plan[d]&&r.a in WD(d).plan[d]);
-  openSheet(`<h3>${rng(r.a,r.b)} 블록</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일 고정 일정':fmtD(d)}${fromTpl?' · 고정 일정에서 온 블록이라 여기서 바꾸면 이번 주만 바뀌어요':''}</p>
+  openSheet(`<h3>${rng(r.a,r.b)} ${m==='act'?'실제 기록':'블록'}</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일 고정 일정':fmtD(d)}${fromTpl?' · 고정 일정에서 온 블록이라 여기서 바꾸면 이번 주만 바뀌어요':''}</p>
   <label class="lbl" for="bt">이름</label><input class="inp" id="bt" value="${esc(mealAuto(r.v)?'':r.v.t||'')}" placeholder="${esc(mealAuto(r.v)?mealOf(r.a)+' (시간에 따라 자동)':cName(r.v.c))}">
   <span class="lbl">카테고리</span><div class="grp">${catChips(r.v.c,'bsel')}</div>
   ${rangePicker(r.a,r.b)}
-  <div class="row" style="margin-top:16px"><button class="btn w" data-a="bdel">삭제</button><span style="flex:1"></span><button class="btn s" data-a="close">취소</button><button class="btn" data-a="bsave">저장</button></div>`,{type:'bedit',d,a:r.a,b:r.b,m,c:r.v.c,r:r.v.r||''});
+  ${m==='act'?`<div class="row" style="margin-top:10px"><button class="tg ${r.v.p?'on':''}" data-a="bhalf">절반만 했음</button></div>`:''}
+  <div class="row" style="margin-top:16px"><button class="btn w" data-a="bdel">삭제</button><span style="flex:1"></span><button class="btn s" data-a="close">취소</button><button class="btn" data-a="bsave">저장</button></div>`,{type:'bedit',d,a:r.a,b:r.b,m,c:r.v.c,r:r.v.r||'',p:!!r.v.p});
+  setTimeout(()=>{const i=$('#bt');if(i&&matchMedia('(hover:hover)').matches)i.focus()},60);
 }
 function fillSheet(d,s,m){
   openSheet(`<h3>${m==='act'?'실제로 한 일 기록':'무엇을 할까요?'}</h3><p class="mut sm">${m==='tpl'?'매주 '+DN[dow(d)]+'요일':fmtD(d)}</p>
@@ -657,7 +659,7 @@ function setHTML(){
   return `<header class="top"><h1>설정</h1><span class="sync" id="sync"><i></i>${syncText()}</span></header>
   <div class="card"><h2>카테고리</h2><p class="mut sm" style="margin-top:-4px">큰 영역과 세부 항목으로 나뉘어요. 통계는 영역별로, 시간표는 세부 항목 색으로 보여요.</p>${areas().map(a=>ce(a)+subsOf(a.id).map(s=>ce(s,1)).join('')).join('')}<button class="btn s" data-a="cadd" style="margin-top:8px">+ 영역 추가</button></div>
   <div class="card"><h2>고정 시간표</h2><p class="mut sm">수업처럼 매주 반복되는 일정 ${hrs(tplN)}이 매주 계획에 자동으로 들어가요.</p><div class="row" style="align-items:flex-end"><div><label class="lbl" for="tu">적용 마지막 날 (비우면 계속)</label><input class="inp" type="date" id="tu" value="${esc(c.tplUntil||'')}"></div><button class="btn s" data-a="tusave">기간 저장</button><button class="btn s" data-a="goTpl">고정 시간표 편집</button></div></div>
-  <div class="card"><h2>기본 수면 시간</h2><p class="mut sm">기록이 없는 날은 이 시간으로 보여요. 일주일 내내 자고 있는 시간은 시간표에서 1시간 단위로 작게 접혀요.</p><div class="row"><div><label class="lbl" for="db">잠드는 시간</label><input class="inp" type="time" id="db" value="${hm(c.sleepDef.b)}"></div><div><label class="lbl" for="dw">일어나는 시간</label><input class="inp" type="time" id="dw" value="${hm(c.sleepDef.w)}"></div></div><button class="btn s" data-a="defsl" style="margin-top:10px">저장</button></div>
+  <div class="card"><h2>기본 수면 시간</h2><p class="mut sm">‘지금 잘게요/일어났어요’를 누를 때 빈 쪽을 채우는 기본값이에요. 수면 기록은 시간표에 빗금으로 보여요.</p><div class="row"><div><label class="lbl" for="db">잠드는 시간</label><input class="inp" type="time" id="db" value="${hm(c.sleepDef.b)}"></div><div><label class="lbl" for="dw">일어나는 시간</label><input class="inp" type="time" id="dw" value="${hm(c.sleepDef.w)}"></div></div><button class="btn s" data-a="defsl" style="margin-top:10px">저장</button></div>
   <div class="card"><h2>화면</h2><div class="seg" style="display:inline-flex">${[['auto','시스템'],['light','라이트'],['dark','다크']].map(([k,n])=>`<button data-a="theme" data-t="${k}" class="${c.theme===k?'on':''}">${n}</button>`).join('')}</div></div>
   <div class="card"><h2>데이터와 동기화</h2><p class="sm">${R?'Claude 계정에 저장되고 있어요. 휴대폰과 태블릿에서 같은 링크를 열면 같은 시간표가 보여요.':'지금은 이 기기(브라우저)에만 저장돼요. 다른 기기로 옮기려면 백업 텍스트를 복사해서 그 기기에서 복원하세요.'}</p>
   <div class="row"><button class="btn s" data-a="bk">백업 텍스트 복사</button><button class="btn s" data-a="rs">백업 붙여넣어 복원</button><button class="btn s" data-a="rf">파일에서 복원</button></div>
@@ -732,7 +734,9 @@ document.addEventListener('click',async e=>{
     case 'bdel':writeRange(c.m,c.d,c.a,c.b,null);closeSheet();render();break;
     case 'bsave':{const [na,nbv]=rGet();
       if(!(nbv>na)){toast('끝 시간이 시작보다 늦어야 해요');break}
-      writeRange(c.m,c.d,c.a,c.b,null);writeRange(c.m,c.d,na,nbv,c.r?{c:c.c,t:$('#bt').value.trim(),r:c.r}:{c:c.c,t:$('#bt').value.trim()});closeSheet();render();break}
+      const nv={c:c.c};const tt=$('#bt').value.trim();if(tt||c.m!=='act')nv.t=tt;if(c.r)nv.r=c.r;if(c.m==='act'&&c.p)nv.p=1;
+      writeRange(c.m,c.d,c.a,c.b,null);writeRange(c.m,c.d,na,nbv,nv);closeSheet();render();break}
+    case 'bhalf':c.p=!c.p;b.classList.toggle('on',c.p);break;
     case 'fsel':c.c=b.dataset.c;b.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));break;
     case 'rlen':{const [a]=rGet();rSet(a,a+ +b.dataset.n);break}
     case 'rstep':{const [a,e2]=rGet();rSet(a,e2+ +b.dataset.n);break}
