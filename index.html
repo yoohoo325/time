@@ -159,6 +159,9 @@ select.inp{width:auto}
 .ce .x{width:34px;height:34px;border-radius:50%;color:var(--mut);font-size:18px;flex:none}
 .pal{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
 .pal button{aspect-ratio:1;border-radius:10px;background:var(--c)}
+.cnew{flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.cnew .inp{flex:1 1 10em;height:40px}
+.cnew select.inp{flex:0 1 auto}
 /* sheet */
 .sh{position:fixed;inset:0;z-index:50;background:rgba(20,20,20,.35);display:none;align-items:flex-end;justify-content:center}
 .sh.open{display:flex}
@@ -224,7 +227,7 @@ const W=wk=>S.weeks[wk]||(S.weeks[wk]={plan:{},act:{},sleep:{},rev:{}});
 const WD=d=>W(mon(d));
 function defCats(){
   const A=(id,name,color,subs)=>[{id,name,color,parent:null},...subs.map((n,i)=>({id:id+i,name:n,color:i%2?shade(color):color,parent:id}))];
-  return [...A('st','공부','#8ab6e8',['경영과학','무역학개론','마케팅','과제·기타']),...A('lf','생활','#9fd3c7',['식사','이동','준비·씻기','집안일']),...A('wk','일·활동','#f3d48a',['알바','동아리·모임']),...A('hl','운동','#b5cf8f',[]),...A('rs','휴식','#c7b5e8',['휴식','친구·약속','취미']),...A('ws','딴짓','#f2a7bf',['유튜브','SNS','게임'])];
+  return [...A('st','공부','#8ab6e8',['경영과학','무역학개론','마케팅','과제','공부']),...A('lf','생활','#9fd3c7',['식사','이동','준비·씻기','집안일']),...A('wk','일·활동','#f3d48a',['알바','동아리·모임']),...A('hl','운동','#b5cf8f',[]),...A('rs','휴식','#c7b5e8',['휴식','친구·약속','취미']),...A('ws','딴짓','#f2a7bf',['유튜브','SNS','게임'])];
 }
 function shade(hex){const n=parseInt(hex.slice(1),16);const f=v=>Math.round(v+(255-v)*.35);return '#'+[n>>16,(n>>8)&255,n&255].map(f).map(v=>pad(v.toString(16))).join('')}
 const defCore=()=>({v:1,cats:defCats(),tpl:{},tasks:[],sleepDef:{b:60,w:480},theme:'auto',sample:false,tplUntil:''});
@@ -295,7 +298,7 @@ async function connect(){
     applyTheme();setSync('ok');if(migrate())touch('core');
   }else{migrate();saveAll();setSync('ok')}
   subCore=col.doc('core').onSnapshot(s=>applyRemote('core',s),()=>setSync('err'));
-  subWeek(view.wk);safeRender();
+  subWeek(view.wk);safeRender();autoScroll();
 }
 function saveAll(){touch('core');for(const k in S.weeks)touch(k)}
 
@@ -324,7 +327,7 @@ const MY_TT=[[0,24,27,'경영과학','310관 921호'],[0,27,30,'마케팅','310�
   [3,26,30,'사회봉사의이론과실천','310관 704호']];
 const SHORT={'진로탐색과자기개발':'진로탐색','사회봉사의이론과실천':'사회봉사','CAU세미나(2)':'CAU세미나'};
 function migrate(){
-  const c=S.core;if(c.imp1)return false;
+  const c=S.core;const m2=migrate2();if(c.imp1)return m2;
   let area=areas().find(a=>a.name==='공부')||areas().find(a=>a.name==='수업');
   if(!area){area={id:uid(),name:'수업',color:'#8ab6e8',parent:null};c.cats.push(area)}
   const pal=['#a6c8d8','#c9b6e4','#d8c49a','#9fd3c7','#f4b8a0','#b5cf8f','#f7c9d7'];let k=0;
@@ -332,6 +335,12 @@ function migrate(){
     if(!ct){ct={id:uid(),name:nm,color:pal[k++%pal.length],parent:area.id};c.cats.push(ct)}
     const t=c.tpl[d]||(c.tpl[d]={});for(let s=a;s<b;s++)if(!t[s])t[s]={c:ct.id,t:full,r:room}}
   c.tplUntil='2026-12-21';c.imp1=true;return true;
+}
+function migrate2(){
+  const c=S.core;if(c.imp2)return false;
+  const old=c.cats.find(x=>x.name==='과제·기타'&&x.parent);
+  if(old){old.name='과제';if(!subsOf(old.parent).some(x=>x.name==='공부'))c.cats.splice(c.cats.indexOf(old)+1,0,{id:uid(),name:'공부',color:shade(cCol(old.parent)),parent:old.parent})}
+  c.imp2=true;return true;
 }
 function clearSample(){
   const keys=Object.keys(S.weeks);S.core.tasks=[];S.core.sample=false;S.weeks={};
@@ -437,6 +446,7 @@ function brushHTML(){
   for(const a of areas()){const s=subsOf(a.id);const list=s.length?s:[a];
     h+=list.map(c=>`<button class="chip ${on(c.id)}" data-a="brush" data-c="${esc(c.id)}" style="--c:${esc(c.color)}"><span class="sw"></span>${esc(c.name)}</button>`).join('')}
   if(m==='act'||m==='cmp')h+=`<button class="chip ${on('_x')}" data-a="brush" data-c="_x" style="--c:#c9c9c9"><span class="sw"></span>모름</button>`;
+  h+=`<button class="chip tool" data-a="bnew">+ 직접 입력</button>`;
   return h;
 }
 function commitPaint(){
@@ -464,7 +474,9 @@ function bindGrid(){
 /* ---------- sheets ---------- */
 function openSheet(html,c){ctx=c||null;$('#pn').innerHTML=html;$('#sh').classList.add('open')}
 function closeSheet(){$('#sh').classList.remove('open');ctx=null;if(pendingRender)safeRender()}
-const catChips=(sel,act)=>leaves().map(c=>`<button class="chip ${sel===c.id?'on':''}" data-a="${act}" data-c="${esc(c.id)}" style="--c:${esc(c.color)}"><span class="sw"></span>${esc(c.name)}</button>`).join('');
+const chipOf=(c,act,sel)=>`<button class="chip ${sel===c.id?'on':''}" data-a="${act}" data-c="${esc(c.id)}" style="--c:${esc(c.color)}"><span class="sw"></span>${esc(c.name)}</button>`;
+const newForm=(act,open)=>`<div class="cnew" data-for="${act}" ${open?'':'hidden'}><input class="inp" id="cnn" placeholder="새 카테고리 이름 (예: 토익)" maxlength="20"><select class="inp" id="cna" aria-label="영역">${areas().map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}<option value="__new">새 영역으로</option></select><button class="btn" data-a="cnewOk">추가</button></div>`;
+const catChips=(sel,act)=>leaves().map(c=>chipOf(c,act,sel)).join('')+`<button class="chip tool" data-a="cnew">+ 직접 입력</button>`+newForm(act);
 function runAt(d,s,get){const v=get(s);if(!v)return null;let a=s,b=s+1;while(a>0&&sameP(get(a-1),v))a--;while(b<48&&sameP(get(b),v))b++;return {a,b,v}}
 function tap(d,s){
   const m=view.mode,lay=tgtLayer();
@@ -612,7 +624,9 @@ function render(){
   setSync(sync);
 }
 function safeRender(){const a=document.activeElement;if(drag||(ctx&&$('#sh').classList.contains('open'))||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&$('#app').contains(a))){pendingRender=true;return}render()}
-function scrollNow(){if(view.tab!=='tt'||view.wk!==mon(today())||!L)return;const c=$('#cols');if(!c)return;const st=$('.stk');const y=c.getBoundingClientRect().top+scrollY+minY(nowMin())-(st?st.offsetHeight:0)-60;scrollTo({top:Math.max(0,y)})}
+function scrollNow(){if(view.tab!=='tt'||view.wk!==mon(today())||!L)return;const c=$('#cols');if(!c)return;const st=$('.stk');const y=c.getBoundingClientRect().top+scrollY+minY(nowMin())-(st?st.offsetHeight:0)-2;scrollTo({top:Math.max(0,y),behavior:'instant'})}
+let userScrolled=false;['touchstart','wheel','keydown'].forEach(ev=>addEventListener(ev,()=>{userScrolled=true},{passive:true,once:true}));
+const autoScroll=()=>{if(!userScrolled)requestAnimationFrame(()=>requestAnimationFrame(scrollNow))};
 function applyTheme(){const t=S.core.theme,r=document.documentElement;if(t==='auto'){if(r.dataset.tpSet){delete r.dataset.theme;delete r.dataset.tpSet}}else{r.dataset.theme=t;r.dataset.tpSet='1'}}
 let tt=0;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2600)}
 async function backupText(){
@@ -643,6 +657,17 @@ document.addEventListener('click',async e=>{
     case 'tusave':S.core.tplUntil=$('#tu').value;touch('core');toast(S.core.tplUntil?fmtD(S.core.tplUntil)+'까지 적용해요':'기간 없이 계속 적용해요');render();break;
     case 'goTpl':view.tab='tt';view.mode='tpl';render();break;
     case 'close':closeSheet();break;
+    case 'cnew':{const f=b.parentElement.querySelector('.cnew');f.hidden=false;f.querySelector('#cnn').focus();break}
+    case 'bnew':openSheet(`<h3>새 카테고리</h3><p class="mut sm">만들면 바로 칠할 수 있게 선택돼요.</p><div class="grp">${newForm('brush',true)}</div>`);setTimeout(()=>{const i=$('#cnn');i&&i.focus()},50);break;
+    case 'cnewOk':{const f=b.closest('.cnew');const name=f.querySelector('#cnn').value.trim();if(!name){toast('이름을 적어 주세요');break}
+      const ex=leaves().find(x=>x.name===name);let nc=ex;
+      if(!nc){let ar=f.querySelector('#cna').value;const used=new Set(S.core.cats.map(x=>x.color));const col=PAL.find(x=>!used.has(x))||PAL[S.core.cats.length%PAL.length];
+        if(ar==='__new'){nc={id:uid(),name,color:col,parent:null};S.core.cats.push(nc)}
+        else{nc={id:uid(),name,color:col,parent:ar};const subs=subsOf(ar);const last=subs.length?subs[subs.length-1]:cat(ar);S.core.cats.splice(S.core.cats.indexOf(last)+1,0,nc)}
+        touch('core')}
+      const act=f.dataset.for;
+      if(act==='brush'){brush={c:nc.id,t:''};closeSheet();render();toast(`‘${name}’으로 칠할 수 있어요`);break}
+      const plus=f.previousElementSibling;plus.insertAdjacentHTML('beforebegin',chipOf(nc,act,''));f.hidden=true;f.querySelector('#cnn').value='';plus.previousElementSibling.click();break}
     case 'skip':{if(!c)break;const p=pendingRuns().filter(x=>!(x.d===c.d&&x.a===c.a));const i=p.findIndex(x=>x.d>c.d||(x.d===c.d&&x.a>c.a));if(i>=0)checkSheet(p[i],p.length-i);else closeSheet();break}
     case 'ck':{const v=b.dataset.v;if(v==='miss'){$('#inst').hidden=false;b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('y',x===b));break}
       setAct(c.d,c.a,c.b,v==='done'?{c:c.p.c}:{c:c.p.c,p:1});toast(v==='done'?'잘했어요! 계획대로 했어요':'절반도 충분히 의미 있어요');afterCheck();break}
@@ -712,7 +737,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)safeRender
 /* ---------- boot ---------- */
 const c0=LS.get('core');
 if(c0){S.core=normCore(c0);for(const k of LS.keys())S.weeks[k]=normW(LS.get('w.'+k))}else{S.core=defCore();fresh=true;seedSample()}
-applyTheme();render();scrollNow();connect();
+applyTheme();render();autoScroll();setTimeout(autoScroll,400);connect();
 }
 </script>
 </body>
