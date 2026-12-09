@@ -108,6 +108,7 @@ button.dh{display:block;width:100%;cursor:pointer}
 .chip .sw{width:12px;height:12px;border-radius:4px;background:var(--c)}
 .chip.on{border:2px solid var(--ink);padding:0 11px}
 .chip.tool{background:var(--line2)}
+.chip.dis{opacity:.4}
 .chip.task{background:var(--acc-soft);border-color:var(--acc)}
 .sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
 /* nav */
@@ -281,8 +282,8 @@ const areas=()=>S.core.cats.filter(c=>!c.parent);
 const subsOf=id=>S.core.cats.filter(c=>c.parent===id);
 const leaves=()=>areas().flatMap(a=>{const s=subsOf(a.id);return s.length?s:[a]});
 const areaId=id=>{const c=cat(id);return c?(c.parent||c.id):id};
-const cName=id=>id==='_x'?'모름':(cat(id)?.name||'삭제됨');
-const cCol=id=>cat(id)?.color||'#c9c9c9';
+const cName=id=>id==='_x'?'모름':id==='_s'?'수면':(cat(id)?.name||'삭제됨');
+const cCol=id=>cat(id)?.color||(id==='_s'?'#bdb6d6':'#c9c9c9');
 const aName=id=>cName(areaId(id));
 const aCol=id=>cCol(areaId(id));
 const tplOn=d=>!S.core.tplUntil||d<=S.core.tplUntil;
@@ -297,6 +298,8 @@ function planAt(d,s){const p=WD(d).plan[d];if(p&&s in p)return p[s]||null;return
 const actAt=(d,s)=>{const a=WD(d).act[d];return a&&a[s]||null};
 const sleepOf=d=>WD(d).sleep[d]||null;
 const sleepEff=d=>sleepOf(d)||S.core.sleepDef;
+/* 기록한 수면 시간에 걸친 칸 (기본 수면값은 제외) */
+function sleptAt(d,s){const m=s*30+15;for(const [a,b,def] of sleepSegs(d))if(!def&&m>=a&&m<b)return true;return false}
 function sleepSegs(d){const a=sleepEff(d),n=sleepEff(add(d,1)),o=[];
   if(a.w>Math.max(0,a.b))o.push([Math.max(0,a.b),a.w,!sleepOf(d),a]);
   if(n.b<0)o.push([1440+n.b,1440,!sleepOf(add(d,1)),n]);return o}
@@ -306,7 +309,13 @@ const LS={get(k){try{return JSON.parse(localStorage.getItem('tp.'+k))}catch(e){r
   keys(){try{return Object.keys(localStorage).filter(k=>k.startsWith('tp.w.')).map(k=>k.slice(5))}catch(e){return[]}},
   clear(){try{Object.keys(localStorage).filter(k=>k.startsWith('tp.')).forEach(k=>localStorage.removeItem(k))}catch(e){}}};
 const dirty=new Set(),busy=new Set();let ft=0;
-function touch(k){if(k==='core')LS.set('core',S.core);else LS.set('w.'+k,S.weeks[k]);dirty.add(k);clearTimeout(ft);ft=setTimeout(flush,600)}
+/* 되돌리기: 사용자가 누르기 직전 상태를 기억했다가, 그 동작으로 바뀐 데이터를 되돌려요 */
+let pre=null,undoing=false,curGrp=null;const undoSt=[];
+function capture(){if(undoing||!S.core)return;pre={core:JSON.stringify(S.core)};for(const k of new Set([view.wk,mon(today())]))pre[k]=JSON.stringify(W(k));curGrp=null}
+function undo(){const g=undoSt.pop();if(!g){toast('되돌릴 게 없어요');return}
+  undoing=true;try{for(const k in g){const v=JSON.parse(g[k]);if(k==='core'){S.core=normCore(v);applyTheme()}else S.weeks[k]=normW(v);touch(k)}}finally{undoing=false}
+  if(brush&&brush.c!=='erase'&&brush.c!=='_x'&&!cat(brush.c))brush=null;pre=null;curGrp=null;render();toast('되돌렸어요')}
+function touch(k){if(!undoing&&pre&&k in pre){if(!curGrp){curGrp={};undoSt.push(curGrp);if(undoSt.length>40)undoSt.shift()}if(!(k in curGrp))curGrp[k]=pre[k]}if(k==='core')LS.set('core',S.core);else LS.set('w.'+k,S.weeks[k]);dirty.add(k);clearTimeout(ft);ft=setTimeout(flush,600)}
 const touchD=d=>touch(mon(d));
 async function flush(){
   if(!R){dirty.clear();return}
@@ -454,7 +463,7 @@ function clearSample(){
 /* ---------- stats ---------- */
 function dayStats(d){
   const T=today();if(d>T)return null;const lim=d===T?Math.floor(nowMin()/30):48;let P=0,A=0,miss=0;
-  for(let s=0;s<lim;s++){const p=planAt(d,s);if(!p)continue;P++;const a=actAt(d,s);if(!a){miss++;continue}
+  for(let s=0;s<lim;s++){const p=planAt(d,s);if(!p)continue;P++;const a=actAt(d,s);if(!a){if(!sleptAt(d,s))miss++;continue}
     A+=matchScore(a,p)}
   return P?{P,A,miss,rate:Math.round(A/P*100)}:null;
 }
@@ -467,6 +476,7 @@ function weekStats(wk){
       for(const q of parts(a)){const k=areaId(q.c);aa[k]=(aa[k]||0)+q.h}
       if(s>=lim)continue;
       if(p&&a){for(const q of parts(a))if(q.c!==p.c){const k=p.c+'>'+q.c;(leak[k]=leak[k]||{f:p.c,t:q.c,h:0}).h+=q.h}}
+      else if(p&&sleptAt(d,s)){const k=p.c+'>_s';(leak[k]=leak[k]||{f:p.c,t:'_s',h:0}).h+=.5}
       else if(!p&&a){for(const q of parts(a))(unpl[q.c]=unpl[q.c]||{c:q.c,h:0}).h+=q.h}}}
   return {P,A,miss:miss/2,rate:P?Math.round(A/P*100):null,ap,aa,leak:Object.values(leak).sort((x,y)=>y.h-x.h),unpl:Object.values(unpl).sort((x,y)=>y.h-x.h)};
 }
@@ -480,7 +490,7 @@ function pendingRuns(){
   const T=today(),nm=nowMin(),out=[];
   for(const d of [add(T,-1),T]){const lim=d===T?Math.floor(nm/30):48;let s=0;
     while(s<lim){const p=planAt(d,s);if(!p){s++;continue}let e=s;while(e<48&&sameP(planAt(d,e),p))e++;
-      if(e<=lim){let any=false;for(let i=s;i<e;i++)if(actAt(d,i)){any=true;break}if(!any)out.push({d,a:s,b:e,p})}s=e}}
+      if(e<=lim){let any=false;for(let i=s;i<e;i++)if(actAt(d,i)||sleptAt(d,i)){any=true;break}if(!any)out.push({d,a:s,b:e,p})}s=e}}
   return out;
 }
 const sameP=(x,y)=>!!x&&!!y&&x.c===y.c&&(x.t||'')===(y.t||'')&&!!x.p===!!y.p;
@@ -522,7 +532,7 @@ function blk(r,cls){const top=L.top[r.a],hh=L.top[r.b-1]+L.h[r.b-1]-top;const v=
   return `<div class="b ${cls} ${v.cls||''}" style="top:${top+1}px;height:${Math.max(3,hh-2)}px;--c:${esc(v.col)}${bg}">${hh>=18?`<span>${esc(v.lb)}</span>`:''}${v.sub&&hh>=60?`<small>${esc(v.sub)}</small>`:''}</div>`}
 const RES={o:['✓','계획대로'],h:['½','절반·일부'],x:['✕','못 달성'],n:['?','기록 없음'],e:['+','계획 없던 일']};
 function stOf(d,s){const T=today();const lim=d<T?48:d===T?Math.floor(nowMin()/30):0;if(s>=lim)return null;const p=planAt(d,s),a=actAt(d,s);
-  if(p){if(!a)return 'n';const sc=matchScore(a,p);return sc>=1?'o':sc>0?'h':'x'}return parts(a).length?'e':null}
+  if(p){if(!a)return sleptAt(d,s)?'x':'n';const sc=matchScore(a,p);return sc>=1?'o':sc>0?'h':'x'}return parts(a).length?'e':null}
 function colHTML(d,lay){
   const T=today();let h='';
   if(lay==='res'){h+=runsOf(s=>{const k=stOf(d,s);return k?{k}:null}).map(r=>{const top=L.top[r.a],hh=L.top[r.b-1]+L.h[r.b-1]-top;return `<div class="rs ${r.v.k}" style="top:${top+1}px;height:${Math.max(3,hh-2)}px">${hh>=14?RES[r.v.k][0]:''}</div>`}).join('');
@@ -558,7 +568,7 @@ function ttHTML(){
   let ban='';
   if(S.core.sample)ban=`<div class="banner"><span>지금 보이는 건 예시 데이터예요.</span><button data-a="clrSample">예시 지우고 시작</button></div>`;
   else if(new Date().getHours()>=21&&!WD(T).rev[T])ban=`<div class="banner"><span>오늘 하루는 어땠어요? 1분 회고를 남겨요.</span><button data-a="goRev">회고 쓰기</button></div>`;
-  const hint={tpl:'매주 반복되는 일정이에요. 여기서 칠한 칸은 '+(S.core.tplUntil?fmtD(S.core.tplUntil)+'까지 ':'')+'매주 계획에 자동으로 들어가요.'+(!tplOn(wk)?' 이 주는 적용 기간이 끝나서 계획에는 들어가지 않아요.':''),plan:'이번 주 계획이에요. 아래에서 카테고리를 고르고 칸을 끌어 칠하세요. 손 모드에서 칸을 누르면 수정해요. 고정계획 칸에 칠하면 고정은 그대로 두고 더해져요. 지워진 고정계획은 아래 ‘고정계획 불러오기’로 다시 넣어요.',act:'실제로 한 일이에요. 점선 블록을 눌러 계획대로 했는지 체크하거나, 카테고리를 골라 칠하세요.',cmp:'위에서 날짜를 골라 하루씩 비교해요. 가운데 줄: '+Object.values(RES).map(x=>x[0]+' '+x[1]).join(' · ')+'. 왼쪽을 칠하면 계획, 오른쪽을 칠하면 실제 기록이 바뀌어요.'}[m];
+  const hint={tpl:'매주 반복되는 일정이에요. 여기서 칠한 칸은 '+(S.core.tplUntil?fmtD(S.core.tplUntil)+'까지 ':'')+'매주 계획에 자동으로 들어가요.'+(!tplOn(wk)?' 이 주는 적용 기간이 끝나서 계획에는 들어가지 않아요.':''),plan:'이번 주 계획이에요. 아래에서 카테고리를 고르고 칸을 끌어 칠하세요. 손 모드에서 칸을 누르면 수정해요. 고정계획 칸에 칠하면 고정은 그대로 두고 더해져요. 지워진 고정계획은 아래 ‘고정계획 불러오기’로 다시 넣어요.',act:'실제로 한 일이에요. 점선 블록을 눌러 계획대로 했는지 체크하거나, 카테고리를 골라 칠하세요.',cmp:'위에서 날짜를 골라 하루씩 비교해요. 기록한 수면 시간에 있던 계획은 못 달성으로 쳐요. 가운데 줄: '+Object.values(RES).map(x=>x[0]+' '+x[1]).join(' · ')+'. 왼쪽을 칠하면 계획, 오른쪽을 칠하면 실제 기록이 바뀌어요.'}[m];
   return `${ban}<div class="stk"><header class="top"><button class="nb" data-a="wk" data-n="-1" aria-label="지난주">‹</button><h1>${wkLabel(wk)}</h1><button class="nb" data-a="wk" data-n="1" aria-label="다음 주">›</button>${wk!==mon(T)?'<button class="pill" data-a="wk" data-n="0">오늘</button>':''}<span class="sync" id="sync" data-a="syncTap" role="button"><i></i>${syncText()}</span></header>
   <div class="bar"><div class="seg">${MODES.map(([k,n])=>`<button data-a="mode" data-m="${k}" class="${m===k?'on':''}">${n}</button>`).join('')}</div><span class="sp"></span>
   ${pend?`<button class="pill pend" data-a="pending">확인할 계획 ${pend}</button>`:''}<button class="pill" data-a="sleep" data-d="${T}">수면${slept?'':'<span class="dot"></span>'}</button></div><div class="th">${hd}</div></div>
@@ -569,6 +579,7 @@ function dayCmpHTML(d){
   const st=dayStats(d);let ok=0,miss=0;const lk={},ex={};
   for(let s=0;s<48;s++){const k=stOf(d,s);if(!k)continue;const p=planAt(d,s),a=actAt(d,s);
     if(k==='n'){miss+=.5;continue}
+    if(p&&!a){const key=lblOf(p,s)+'>_s';(lk[key]=lk[key]||{p,c:'_s',s,h:0}).h+=.5;continue}
     if(p){ok+=.5*matchScore(a,p);for(const q of parts(a))if(q.c!==p.c){const key=lblOf(p,s)+'>'+q.c;(lk[key]=lk[key]||{p,c:q.c,s,h:0}).h+=q.h}}
     else for(const q of parts(a))(ex[q.c]=ex[q.c]||{c:q.c,h:0}).h+=q.h}
   const L1=Object.values(lk).sort((x,y)=>y.h-x.h),L2=Object.values(ex).sort((x,y)=>y.h-x.h);
@@ -580,7 +591,7 @@ function dayCmpHTML(d){
 }
 function brushHTML(){
   const m=view.mode;const on=x=>brush&&brush.c===x&&!brush.t?'on':'';
-  let h=`<button class="chip tool ${!brush?'on':''}" data-a="brush" data-c="">손 모드</button><button class="chip tool ${on('erase')}" data-a="brush" data-c="erase">지우개</button><button class="chip tool ${view.stack?'on':''}" data-a="stack">겹쳐 칠하기</button>`;
+  let h=`<button class="chip tool ${undoSt.length?'':'dis'}" data-a="undo" aria-label="되돌리기">↶ 되돌리기</button><button class="chip tool ${!brush?'on':''}" data-a="brush" data-c="">손 모드</button><button class="chip tool ${on('erase')}" data-a="brush" data-c="erase">지우개</button><button class="chip tool ${view.stack?'on':''}" data-a="stack">겹쳐 칠하기</button>`;
   if(m==='plan'||m==='tpl')h+=`<button class="chip tool" data-a="tplc">⤓ 고정계획 불러오기</button>`;
   if(brush&&brush.t)h+=`<button class="chip task on" data-a="brush" data-c="">‘${esc(brush.t)}’ 배치 중 ✕</button>`;
   h+='<span class="sep"></span>';
@@ -853,6 +864,7 @@ document.addEventListener('click',async e=>{
         for(const k in t){const has=k in p;if(has&&p[k]&&!over)continue;if(on){if(has){delete p[k];n++}}else if(!has||!p[k]||over){p[k]=clone(t[k]);n++}}
         touchD(d)}
       closeSheet();if(view.mode==='tpl')view.mode='plan';render();toast(n?`고정계획 ${hrs(n/2)}을 계획에 넣었어요`:'바꿀 칸이 없었어요');break}
+    case 'undo':undo();break;
     case 'stack':view.stack=!view.stack;render();toast(view.stack?'이미 칠한 칸에 카테고리를 더해요':'칠하면 칸을 바꿔요');break;
     case 'barea':{const k=b.dataset.c;if(brush&&!brush.t&&cat(brush.c)&&areaId(brush.c)===k){brush=null;view.pop=null;view.pedit=false;render();break}
       view.pop=view.pop===k?null:k;view.pedit=false;renderBrush();break}
@@ -949,7 +961,8 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
   if(f.id==='qadd'){const v=$('#qt').value.trim();if(!v){taskSheet(null);return}taskSheet({id:uid(),t:v,c:'',imp:true,urg:false,due:'',done:false},true);return}
   if(f.id==='revf'){const d=view.rd;const why=[...f.querySelectorAll('[data-a=why].on')].map(x=>x.dataset.w);const sc=f.querySelector('[data-a=score].on');
     WD(d).rev[d]={good:$('#rg').value.trim(),why,tmr:$('#rt').value.trim(),score:sc?+sc.dataset.n:0,at:Date.now()};touchD(d);document.activeElement&&document.activeElement.blur();toast('회고를 저장했어요. 연속 '+revStreak()+'일째');render()}});
-addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
+addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet();else if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')){e.preventDefault();undo()}});
+['pointerdown','focusin'].forEach(ev=>document.addEventListener(ev,e=>{if(!(e.target.closest&&e.target.closest('[data-a=undo]')))capture()},true));
 let lw=innerWidth;addEventListener('resize',()=>{if(Math.abs(innerWidth-lw)>40&&view.tab==='tt'){lw=innerWidth;safeRender()}});
 setInterval(()=>{if(view.tab==='tt'&&!drag)renderCols()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)safeRender()});
