@@ -422,7 +422,9 @@ const MY_TT=[[0,24,27,'경영과학','310관 921호'],[0,27,30,'마케팅','310�
   [2,24,27,'경영과학','310관 921호'],[2,27,30,'마케팅','310관 922호'],[2,30,33,'회계학원론','310관 819호'],
   [3,26,30,'사회봉사의이론과실천','310관 704호']];
 const SHORT={'진로탐색과자기개발':'진로탐색','사회봉사의이론과실천':'사회봉사','CAU세미나(2)':'CAU세미나'};
-function migrate(){const a=migrate1(),b=migrate2(),d=migrate3();return a||b||d}
+function migrate(){const a=migrate1(),b=migrate2(),d=migrate3(),e=fixSleep1212();return a||b||d||e}
+/* 요청: 12월 11일(금) 밤 → 12일(토) 새벽 4시에 자서 9시에 일어남 (한 번만 적용) */
+function fixSleep1212(){const c=S.core;if(c.fx1212)return false;const d='2026-12-12';WD(d).sleep[d]={b:240,w:540};touchD(d);c.fx1212=true;return true}
 function migrate1(){
   const c=S.core;if(c.imp1)return false;
   let area=areas().find(a=>a.name==='공부')||areas().find(a=>a.name==='수업');
@@ -734,11 +736,14 @@ function writeRange(m,d,a,b,v){
 }
 function sleepSheet(d){
   const r=sleepEff(d),has=!!sleepOf(d);
-  const last=[];for(let i=1;i<=6;i++){const x=add(d,-i);const v=sleepOf(x);if(v)last.push(`<div class="leak"><span>${fmtD(x)}</span><b>${hm(v.b)} → ${hm(v.w)} · ${dur(v.w-v.b)}</b></div>`)}
-  openSheet(`<h3>${fmtD(d)} 아침에 일어난 잠</h3><p class="mut sm">${has?'기록됨':'아직 기록이 없어 기본 수면 시간으로 보여요'}</p>
-  <div class="row" style="margin:12px 0"><button class="btn s" data-a="slnow" data-k="b">지금 잘게요</button><button class="btn s" data-a="slnow" data-k="w">지금 일어났어요</button></div>
+  const T=today(),mx=add(T,1);
+  const last=[];for(let i=1;i<=7;i++){const x=add(T,1-i);if(x===d)continue;const v=sleepOf(x);if(v)last.push(`<button class="leak" style="width:100%;text-align:left" data-a="sldate" data-d="${x}"><span>${fmtD(x)}</span><b>${hm(v.b)} → ${hm(v.w)} · ${dur(v.w-v.b)}</b></button>`)}
+  openSheet(`<h3>수면 기록</h3>
+  <label class="lbl" for="sd">일어난 날</label><div class="row" style="align-items:center;gap:6px;flex-wrap:nowrap"><button class="nb" data-a="sldate" data-d="${add(d,-1)}" aria-label="전날">‹</button><input class="inp" type="date" id="sd" value="${d}" max="${mx}" style="max-width:190px"><button class="nb" data-a="sldate" data-d="${add(d,1)}" ${d>=mx?'disabled style="opacity:.3"':''} aria-label="다음 날">›</button></div>
+  <p class="mut sm" style="margin:6px 0 0">${fmtD(add(d,-1))} 밤 → ${fmtD(d)} 아침 · ${has?'기록됨':'아직 기록이 없어 기본 수면 시간이 채워져 있어요'}</p>
+  ${d===T||d===mx?'<div class="row" style="margin:12px 0"><button class="btn s" data-a="slnow" data-k="b">지금 잘게요</button><button class="btn s" data-a="slnow" data-k="w">지금 일어났어요</button></div>':''}
   <div class="row"><div><label class="lbl" for="sb">잠든 시간</label><input class="inp" type="time" id="sb" value="${hm(r.b)}"></div><div><label class="lbl" for="sw">일어난 시간</label><input class="inp" type="time" id="sw" value="${hm(r.w)}"></div></div>
-  <p class="mut sm">낮 12시 이후로 적은 취침 시간은 전날 밤으로 계산해요.</p>
+  <p class="mut sm">낮 12시 이후로 적은 잠든 시간은 전날 밤으로 계산해요. 새벽 4시에 잤다면 04:00으로 적으면 돼요.</p>
   <div class="row" style="justify-content:flex-end">${has?'<button class="btn w" data-a="sldel">기록 삭제</button>':''}<span style="flex:1"></span><button class="btn s" data-a="close">닫기</button><button class="btn" data-a="slsave">저장</button></div>
   ${last.length?'<span class="lbl">최근 기록</span>'+last.join(''):''}`,{type:'sleep',d});
 }
@@ -878,6 +883,7 @@ document.addEventListener('click',async e=>{
     case 'cday':view.cd=b.dataset.d;render();break;
     case 'pending':{const p=pendingRuns();if(p.length)checkSheet(p[0],p.length);break}
     case 'sleep':sleepSheet(b.dataset.d);break;
+    case 'sldate':{const d=b.dataset.d;if(d&&d<=add(today(),1))sleepSheet(d);break}
     case 'clrSample':openSheet(`<h3>예시 데이터를 지울까요?</h3><p class="mut">예시 시간표, 기록, 할 일이 지워져요. 카테고리는 남아요.</p><div class="row" style="justify-content:flex-end"><button class="btn s" data-a="close">취소</button><button class="btn" data-a="clrOk">지우고 시작</button></div>`);break;
     case 'clrOk':closeSheet();clearSample();break;
     case 'goRev':view.tab='rev';view.rd=today();render();scrollTo({top:0});break;
@@ -952,6 +958,7 @@ document.addEventListener('click',async e=>{
   }
 });
 document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='sd'&&/^\d{4}-\d\d-\d\d$/.test(t.value)&&t.value<=add(today(),1)){sleepSheet(t.value);return}
   if(t.id==='ra'){const len=Math.max(1,+$('#rb').value-(+t.dataset.prev));rSet(+t.value,+t.value+len);t.dataset.prev=t.value}
   if(t.id==='rb'){const [a,b2]=rGet();rSet(a,b2)}
   if(t.dataset.f==='cname'){const x=cat(t.dataset.id);if(x&&t.value.trim()){x.name=t.value.trim();touch('core')}}
